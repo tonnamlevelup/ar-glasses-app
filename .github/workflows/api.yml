@@ -1,0 +1,30 @@
+name: API
+on: { push: { branches: [look-api] } }
+permissions: { contents: write }
+jobs:
+  api:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - name: Read the public interface files
+        run: |
+          mkdir out && cd out; ls -d /Applications/Xcode*.app; S=$(xcrun --sdk iphoneos --show-sdk-path); echo $S
+          for f in RealityKit RealityFoundation _RealityKit_SwiftUI; do
+            for p in "$S/System/Library/Frameworks/$f.framework/Modules/$f.swiftmodule/arm64e-apple-ios.swiftinterface" "$S/System/Library/Frameworks/$f.framework/Modules/$f.swiftmodule/arm64-apple-ios.swiftinterface"; do [ -f "$p" ] && cp "$p" "$f.swiftinterface" && break; done
+          done; ls -la
+          grep -n "RealityRenderer" -r . | cut -c1-240 | head -80 > renderer-lines.txt
+          git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in *.swiftinterface; do python3 - "$f" <<'P'
+          import sys,re
+          p=sys.argv[1]; s=open(p,encoding='utf-8').read().split('\n'); out=[]; i=0
+          want=re.compile(r'RealityRenderer|class ARView|extension RealityKit\.ARView|PostProcess|RenderCallbacks|RenderingEffects|struct PerspectiveCamera|class PerspectiveCamera|ImageBasedLight|struct EnvironmentResource|class EnvironmentResource|DrawableQueue')
+          while i<len(s):
+              l=s[i]
+              if want.search(l) and l.rstrip().endswith('{') and not l.startswith(' '):
+                  j=i
+                  while j<len(s) and s[j]!='}': j+=1
+                  out+=s[max(0,i-3):j+1]+['']; i=j+1; continue
+              i+=1
+          open(p.replace('.swiftinterface','.picked.txt'),'w',encoding='utf-8').write('\n'.join(out))
+          P
+          done; rm -f *.swiftinterface; ls -la; git add -A; git commit -qm "api"; git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-api
