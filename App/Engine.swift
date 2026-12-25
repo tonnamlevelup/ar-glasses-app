@@ -666,10 +666,10 @@ import Combine
         func add(_ e: Entity, _ w: Float, _ h: Float, round: Float = 0, solid: Float = 0) { list.append(plane(e.transformMatrix(relativeTo: nil), w, h, round: round, solid: solid)) }
         for p in panels where p.anchor != nil {
             if p.bare { for x in launcher.planes() { add(x.0, x.1, x.2) }; continue }
-            add(p.body, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barEntity, 0.16, 0.03) }
+            add(p.body, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barEntity, 0.25, 0.04); add(p.cornerEntity, 0.044, 0.044) }
         }
         if cursor.isEnabled, aim == nil, held == nil { add(cursor, 0.03, 0.03) }
-        if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.31, 0.31)) }
+        if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.37 * g.scale, 0.37 * g.scale)) } // ใหญ่กว่าลูกโลกนิดหนึ่ง ถ้าเล็กกว่าจะเห็นรอยผ่า
         let floor = world != nil && !outside ? plane(simd_float4x4(V3(eye.x, floorY, eye.z), simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0))), 80, 80) : nil
         stereo.renderer.setPlanes(list, ground: floor)
         let deep: Int32 = world != nil && !outside || panel(.globe) != nil ? 1 : 0; stereo.renderer.change { $0.scene = deep }
@@ -1350,13 +1350,14 @@ import Combine
             case "vrmenu": openMenu(); setVR(true)
             case "vrset0", "vrset1", "vrset2": vrTab = Int(name.suffix(1)) ?? 0; open(.vr)
             #if targetEnvironment(simulator)
-            case "vrwide", "vrglobe", "vrcycle": // ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ vrcycle = เข้าออกแว่นซ้ำๆ
+            case "vrwide", "vrglobe", "vrcycle", "vrwmenu", "vrwworld", "vrwweb", "vrwkeys": // กล้องอัลตร้าไวด์: ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ vrcycle = เข้าออกแว่นซ้ำๆ
                 view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
-                if name == "vrglobe" { open(.globe) } else { for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } } }
+                if name == "vrglobe" { open(.globe) } else if name == "vrwweb" { open(.web); web?.go("https://th.wikipedia.org") } else if !name.hasPrefix("vrw") || name == "vrwide" { for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } } }
                 let img = FakeCamera.picture([FakeCamera.Hand(shape: FakeCamera.sideOpen, at: CGPoint(x: 560, y: 480), size: 150)]), f = Float(FakeCamera.W) / 2 / tan(Float(25) * .pi / 180) * 0.75
                 for i in 1...(name == "vrcycle" ? 3 : 1) {
                     demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
                     if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                    if name == "vrwmenu" { openMenu() }; if name == "vrwworld" { enter(0); open(.clock) }; if name == "vrwkeys" { openKeys(.address, text: "ทดสอบ") }
                     guard name == "vrcycle" else { break }
                     try? await Task.sleep(nanoseconds: 3_000_000_000); let drawn = stereo.renderer.frames, on = wideOn; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000)
                     print("CYCLE \(i) อัลตร้าไวด์ \(on) วาดไป \(drawn) ภาพ ออกแล้ว \(!vr && !wideOn) หน้าต่าง \(panels.filter { $0.anchor != nil }.count)/\(panels.count) อยู่ในฉาก \(panels.filter { $0.root.scene === view.scene }.count)")

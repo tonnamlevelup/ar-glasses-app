@@ -29,7 +29,11 @@ final class Board {
     }
 
     // MARK: รูปทรง
-    func path(_ r: CGRect, _ radius: CGFloat) -> UIBezierPath { UIBezierPath(roundedRect: r, cornerRadius: min(radius, min(r.width, r.height) / 2)) }
+    /// UIBezierPath เปลี่ยนมุมมนเป็นทรงแคปซูลเองเมื่อรัศมีเกินราวหนึ่งในสามของด้านสั้น ขอบจะไม่ตรงกับแผ่นจริง ช่วงนั้นจึงใช้มุมวงกลมธรรมดา
+    func path(_ r: CGRect, _ radius: CGFloat) -> UIBezierPath {
+        let side = min(r.width, r.height), k = min(radius, side / 2)
+        return k > side * 0.3 && k < side * 0.49 ? UIBezierPath(cgPath: CGPath(roundedRect: r, cornerWidth: k, cornerHeight: k, transform: nil)) : UIBezierPath(roundedRect: r, cornerRadius: k)
+    }
     func fill(_ r: CGRect, _ radius: CGFloat, _ color: UIColor) { color.setFill(); path(r, radius).fill() }
     func stroke(_ r: CGRect, _ radius: CGFloat, _ color: UIColor, _ width: CGFloat) { color.setStroke(); let p = path(r, radius); p.lineWidth = width; p.stroke() }
     func gradient(_ r: CGRect, _ radius: CGFloat, _ colors: [UIColor], from: CGPoint = CGPoint(x: 0, y: 0), to: CGPoint = CGPoint(x: 0, y: 1)) {
