@@ -5,6 +5,7 @@ import UIKit
 import simd
 
 /// จอสองตาสำหรับแว่น VR แบบใส่มือถือ วางทับ ARView แล้ววาดจากภาพที่ RealityKit เรนเดอร์เสร็จแต่ละเฟรม
+/// กล้องปกติ: ARView ส่งภาพมาทาง encode · กล้องอัลตร้าไวด์: Canvas ส่งภาพมาทาง draw
 final class StereoRenderer: @unchecked Sendable {
     /// ลำดับและชนิดต้องตรงกับ StereoParams ใน Stereo.metal ทุกตัว
     struct Params {
@@ -137,6 +138,9 @@ final class StereoRenderer: @unchecked Sendable {
 
     /// ตัวเรียกต้องไม่ผูกกับเธรดหลัก เพราะ RealityKit เรียกจากเธรดเรนเดอร์
     nonisolated func callback() -> (ARView.PostProcessContext) -> Void { { @Sendable [weak self] x in self?.encode(x) } }
+    /// ค่าทั้งหมดที่ต้องมาจากเฟรมเดียวกับภาพของแอป
+    struct Pack: @unchecked Sendable { var p: Params, list: [Plane], floor: Plane?, shot: Double? }
+    func pack() -> Pack { lock.lock(); defer { lock.unlock() }; return Pack(p: params, list: planes, floor: ground, shot: taken) }
     /// เรียกจากเธรดเรนเดอร์ของ RealityKit
     func encode(_ x: ARView.PostProcessContext) {
         // RealityKit ต้องได้ภาพปลายทางครบทุกเฟรม ไม่อย่างนั้นจะทิ้งเฟรมนั้น แม้จะมีจอสองตาทับอยู่
@@ -144,17 +148,22 @@ final class StereoRenderer: @unchecked Sendable {
             if x.sourceColorTexture.pixelFormat == x.targetColorTexture.pixelFormat, x.sourceColorTexture.width == x.targetColorTexture.width, x.sourceColorTexture.height == x.targetColorTexture.height { b.copy(from: x.sourceColorTexture, to: x.targetColorTexture) }
             b.endEncoding()
         }
-        lock.lock(); var p = params; var list = planes; let floor = ground; let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], shot = taken, back = room, seen = handTime, turning = look.turn, behind = self.late; lock.unlock()
         if frames == 0 { NSLog("STEREO %@", StereoRenderer.describe(x)); Trace.mark("วาดสองตาครั้งแรก " + StereoRenderer.describe(x)) }
-        if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดครั้งแรก " + StereoRenderer.describe(x)) }
+        let m = x.projection; var g = pack(); g.p.tanHalf = SIMD2(1 / abs(m.columns.0.x), 1 / abs(m.columns.1.y)); g.p.proj = SIMD2(m.columns.2.z, m.columns.3.z)
+        draw(x.commandBuffer, g, color: x.sourceColorTexture, depth: x.sourceDepthTexture)
+    }
+    /// วาดสองตาจากภาพของแอปหนึ่งภาพ depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
+    func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, depth: (any MTLTexture)?, card: Card? = nil) {
+        var p = g.p, list = g.list; let floor = g.floor, shot = g.shot
+        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late; lock.unlock()
+        if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดห้องครั้งแรก \(color.width)x\(color.height)") }
         let wide = p.test == 0 && pipeWide != nil ? back : nil // หน้าปรับแว่นเป็นลายเส้นล้วน ไม่ต้องใช้ภาพกล้อง
-        guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = x.commandBuffer.makeComputeCommandEncoder() else { return }
-        let m = x.projection
-        p.tanHalf = SIMD2(1 / abs(m.columns.0.x), 1 / abs(m.columns.1.y)); p.proj = SIMD2(m.columns.2.z, m.columns.3.z)
-        switch x.sourceColorTexture.pixelFormat {
+        guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = b.makeComputeCommandEncoder() else { return }
+        switch color.pixelFormat {
         case .bgra8Unorm_srgb, .rgba8Unorm_srgb, .bgr10_xr_srgb, .bgra10_xr_srgb, .rgba16Float, .rg11b10Float: p.encode = 1
         default: p.encode = 0
         }
+        if card?.raw == true { p.encode = 0 }
         p.size = SIMD2(Float(out.texture.width), Float(out.texture.height))
         // หัวหันไปแล้วตั้งแต่ตอนถ่าย หมุนภาพไปดักทิศที่หัวจะอยู่ตอนแสงออกจากจอ (อีกราว 24 ms)
         let now = CACurrentMediaTime(), show = now + 0.024
@@ -162,24 +171,24 @@ final class StereoRenderer: @unchecked Sendable {
             // ห้อง หน้าต่าง และมือ เห็นคนละเวลากัน หมุนแยกกันให้มาตรงกันพอดี
             let from = shot ?? now, to = turning ? show : from
             func rows(_ t: Double) -> [SIMD4<Float>] { Spin.rows(neck.turn(from: t, to: to) ?? SIMD3<Float>(repeating: 0)) }
-            let a = rows(from), b = rows(wide.time - behind), h = rows(seen.map { $0 - behind } ?? from); var r = wide.p
-            p.turn0 = a[0]; p.turn1 = a[1]; p.turn2 = a[2]; r.cam0 = b[0]; r.cam1 = b[1]; r.cam2 = b[2]; r.han0 = h[0]; r.han1 = h[1]; r.han2 = h[2]
+            let a = rows(from), c = rows(wide.time - behind), h = rows(seen.map { $0 - behind } ?? from); var r = wide.p
+            p.turn0 = a[0]; p.turn1 = a[1]; p.turn2 = a[2]; r.cam0 = c[0]; r.cam1 = c[1]; r.cam2 = c[2]; r.han0 = h[0]; r.han1 = h[1]; r.han2 = h[2]
             if probe?.contents().load(as: UInt32.self) == 1 { glassy = true }
-            r.clear = glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
+            r.clear = card?.clear ?? glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
             e.setBuffer(probe, offset: 0, index: 3)
             e.setTexture(wide.luma, index: 4); e.setTexture(wide.tone, index: 5); e.setTexture(mask, index: 6); e.setBytes(&r, length: MemoryLayout<RoomParams>.stride, index: 2)
-            let hold = wide.hold; x.commandBuffer.addCompletedHandler { _ in _ = hold } // เก็บภาพกล้องไว้จนการ์ดจอใช้เสร็จ
+            let hold = wide.hold; b.addCompletedHandler { _ in _ = hold } // เก็บภาพกล้องไว้จนการ์ดจอใช้เสร็จ
         } else if p.test == 0, turning, let shot, let f = spin.offset(from: shot, to: show) { let m = Spin.rows(f); p.turn0 = m[0]; p.turn1 = m[1]; p.turn2 = m[2] }
         // บางโหมดให้ภาพความลึกแบบหลายจุดต่อพิกเซล ซึ่งตัววาดอ่านไม่ได้ ใช้แผ่นเปล่าแทนและไม่อ่านความลึก
-        let plainDepth = x.sourceDepthTexture.textureType == .type2D; if !plainDepth { p.scene = 0 }
+        let plain = depth.flatMap { $0.textureType == .type2D ? $0 : nil }; if plain == nil { p.scene = 0 }
         e.setComputePipelineState(pipe)
-        e.setTexture(x.sourceColorTexture, index: 0); e.setTexture(plainDepth ? x.sourceDepthTexture : flatDepth, index: 1); e.setTexture(hand, index: 2); e.setTexture(out.texture, index: 3)
+        e.setTexture(color, index: 0); e.setTexture(plain ?? flatDepth, index: 1); e.setTexture(hand, index: 2); e.setTexture(out.texture, index: 3)
         p.count = p.ipd > 0 ? Int32(list.count) : 0; p.ground = p.ipd > 0 && floor != nil ? 1 : 0; list.append(floor ?? Plane())
         e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0); e.setBytes(&list, length: MemoryLayout<Plane>.stride * list.count, index: 1)
         let w = pipe.threadExecutionWidth, h = max(1, pipe.maxTotalThreadsPerThreadgroup / w)
         e.dispatchThreadgroups(MTLSize(width: (out.texture.width + w - 1) / w, height: (out.texture.height + h - 1) / h, depth: 1), threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
         e.endEncoding()
-        x.commandBuffer.present(out)
+        b.present(out)
         frames += 1
     }
     /// ข้อมูลไว้ตรวจในตัวจำลอง
@@ -209,14 +218,12 @@ final class StereoView: UIView {
 /// กล่องที่ให้ ARView สูงเท่าภาพกล้อง 4:3 เสมอ ส่วนที่เกินจอถูกตัด
 /// ข้อดี: เห็นมือได้กว้างกว่าจอ และโหมด VR ได้ภาพเต็มความสูงโดยไม่ต้องปรับขนาดกลางคัน
 final class Stage: UIView {
-    private(set) var ar: ARView
+    let ar: ARView
     let stereo: StereoView
     /// จุดเล็งสำรอง ใช้ตอนวางเว็บจริงทับภาพ AR
     let dot: UIView = { let v = UIView(frame: CGRect(x: 0, y: 0, width: 16, height: 16)); v.layer.cornerRadius = 8; v.layer.borderWidth = 3; v.layer.borderColor = UIColor.white.cgColor; v.layer.shadowOpacity = 0.8; v.layer.shadowRadius = 2; v.layer.shadowOffset = .zero; v.isUserInteractionEnabled = false; v.isHidden = true; return v }()
     init(ar: ARView, stereo: StereoView) { self.ar = ar; self.stereo = stereo; super.init(frame: .zero); clipsToBounds = true; backgroundColor = .black; addSubview(ar); addSubview(stereo); addSubview(dot); stereo.isHidden = true }
     required init?(coder: NSCoder) { nil }
-    /// เปลี่ยนชุดภาพที่อยู่ล่างสุด
-    func show(_ v: ARView) { guard v !== ar else { return }; v.frame = ar.frame; ar.removeFromSuperview(); ar = v; insertSubview(v, at: 0); setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > bounds.height, bounds.height > 10 else { return } // รอให้จอเป็นแนวนอนก่อน

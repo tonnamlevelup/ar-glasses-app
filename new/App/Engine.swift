@@ -19,13 +19,13 @@ import Combine
     @Published var ready = false
     @Published private(set) var vr = false
 
-    /// ปกติใช้ room ซึ่งภาพมาจาก ARKit ตอนใช้กล้องอัลตร้าไวด์จะย้ายไป flat ซึ่งสร้างมาแบบไม่มี ARKit ตั้งแต่แรก
-    private let room = ARView(frame: .zero)
-    private var flat: ARView?, spare: ARView?
-    var view: ARView { flat ?? room }
+    let view = ARView(frame: .zero)
+    /// ของทุกอย่างที่ไม่ได้ปักกับหมุดของ ARKit อยู่ใต้ stand ปกติวางบน ground ใน view ตอนใช้กล้องอัลตร้าไวด์จะยกไปวาดที่ easel ทั้งชุด
+    private let stand = Entity(), ground = AnchorEntity(world: .zero)
+    private var easel: Easel?, easelBad = false
     let glove = GloveView(frame: .zero)
     let stereo = StereoView(frame: .zero)
-    private(set) lazy var stage = Stage(ar: room, stereo: stereo)
+    private(set) lazy var stage = Stage(ar: view, stereo: stereo)
     private let kit = Kit.shared, prefs = Prefs.shared
     /// ตัวจับมือ AI (หลัก) กับตัวของ Apple (สำรอง ใช้ตอนตัวหลักยังไม่พร้อมหรือค้าง)
     private let brain = HandBrain(), finder = HandFinder(), hands = [HandLogic(), HandLogic()], palm = PalmMenu(), launcher = Launcher()
@@ -34,8 +34,8 @@ import Combine
     private var logic: HandLogic { hands[active] }
     private var panels: [Panel] = []
     private var sub: Cancellable?
-    private var cursor = ModelEntity(), cursorRoot = AnchorEntity(world: .zero)
-    private var world: WorldScene?, worldAnchor: AnchorEntity?
+    private var cursor = ModelEntity()
+    private var world: WorldScene?
     private var outside = false
     private let buzz = UIImpactFeedbackGenerator(style: .light)
 
@@ -68,19 +68,20 @@ import Combine
 
     // MARK: เริ่มระบบ
     private func setup() {
-        dress(room); view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale) // ภาพสูงกว่าจอ จึงลดความละเอียดลงนิดหนึ่งให้ลื่น
+        view.environment.lighting.intensityExponent = 0.6; view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale) // ภาพสูงกว่าจอ จึงลดความละเอียดลงนิดหนึ่งให้ลื่น
         stereo.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(vrTap)))
         #if !targetEnvironment(simulator)
         view.automaticallyConfigureSession = false
+        view.renderOptions = [.disableMotionBlur, .disableCameraGrain, .disableDepthOfField, .disableHDR, .disableGroundingShadows, .disableFaceMesh, .disableAREnvironmentLighting]
         view.session.delegate = self
         #endif
         glove.frame = view.bounds; glove.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(glove)
-        view.scene.addAnchor(cursorRoot)
+        ground.addChild(stand); view.scene.addAnchor(ground)
         if let (cg, _) = Board.render(size: CGSize(width: 64, height: 64), scale: 3, radius: 32, baked: false, rim: false, { b in
             b.fill(CGRect(x: 7, y: 7, width: 50, height: 50), 25, UIColor(white: 0, alpha: 0.4)) // ขอบเข้มให้เห็นบนหน้าเว็บสีขาว
             b.fill(CGRect(x: 14, y: 14, width: 36, height: 36), 18, UIColor(white: 1, alpha: 0.96))
         }), let t = Kit.texture(cg) { cursor = ModelEntity(mesh: .generatePlane(width: 0.03, height: 0.03), materials: [Kit.picture(t)]) }
-        cursorRoot.addChild(cursor); cursor.isEnabled = false
+        stand.addChild(cursor); cursor.isEnabled = false
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
         view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(resize(_:))))
@@ -93,7 +94,7 @@ import Combine
             h.onMenu = { [weak self] in guard let self, self.fit == nil else { return }; self.click(true); self.openMenu() }
         }
         launcher.onClosed = { [weak self] in guard let self else { return }; self.close(self.launcher.panel) }
-        sub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in self?.update(Float(e.deltaTime)) }
+        listen()
         Task { weather = await Weather.load(); redraw(.weather) }
         HandLogic.personal = CGFloat(prefs.personal)
         #if !targetEnvironment(simulator)
@@ -106,23 +107,12 @@ import Combine
         c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.prefs.brainTries = 0 } } // ผู้ใช้ออกจากแอปเอง ไม่ใช่แอปดับ
         c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in Trace.rest(); Task { @MainActor in self?.pause() } }
         c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("เปิดอยู่"); Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
-        if Trace.wideFell { prefs.look.wide = false } // รอบก่อนล้มเพราะกล้องนี้ รอบนี้ใช้กล้องปกติก่อน จะได้ไม่ล้มซ้ำ
+        // รุ่นก่อน 2.3.4 ล้มตอนเข้าโหมดนี้แล้วปิดไว้ให้เอง รุ่นนี้วาดคนละวิธี จึงเปิดกลับให้หนึ่งครั้ง ถ้ารุ่นนี้ล้มเองค่อยปิด จะได้ไม่ล้มซ้ำ
+        if prefs.wideTry < 4 { prefs.wideTry = 4; prefs.look.wide = true } else if Trace.wideFell { prefs.look.wide = false }
         run(reset: false); wakeBrain()
     }
-    private func dress(_ v: ARView) {
-        v.environment.lighting.intensityExponent = 0.6
-        #if !targetEnvironment(simulator)
-        v.renderOptions = [.disableMotionBlur, .disableCameraGrain, .disableDepthOfField, .disableHDR, .disableGroundingShadows, .disableFaceMesh, .disableAREnvironmentLighting]
-        #endif
-    }
-    /// ย้ายของทุกชิ้นในห้องไปวาดในภาพอีกชุด (nil = กลับไปชุดของ ARKit)
-    private func move(to v: ARView?) {
-        let old = view, all = Array(old.scene.anchors); old.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil
-        flat = v; let new = view
-        for a in all { old.scene.removeAnchor(a); new.scene.addAnchor(a) }
-        glove.frame = new.bounds; new.addSubview(glove); stage.show(new)
-        sub = new.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in self?.update(Float(e.deltaTime)) }
-    }
+    /// เดินเฟรมตามจังหวะของ ARView (ตอนใช้กล้องอัลตร้าไวด์ easel เดินให้แทน)
+    private func listen() { sub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in self?.update(Float(e.deltaTime)) } }
     func run(reset: Bool) {
         guard !wideOn else { return } // กล้องอัลตร้าไวด์ใช้อยู่ ARKit ต้องพัก
         #if !targetEnvironment(simulator)
@@ -176,7 +166,7 @@ import Combine
     private var fps: Float = 60, heat = 0, planes = true, readyAt = 0.0, lastFind = 0.0
     private func govern() {
         let t = ProcessInfo.processInfo.thermalState, h = t == .critical ? 2 : t == .serious ? 1 : 0
-        if h != heat { heat = h; brain.set(ease: [1, 1.8, 3][h]); if vr { tuneVR() }; if wideOn { view.contentScaleFactor = wideScale }; if h == 2 { say("เครื่องร้อนมาก พักสักครู่เพื่อไม่ให้ดับ", 8) } }
+        if h != heat { heat = h; brain.set(ease: [1, 1.8, 3][h]); if vr { tuneVR() }; if wideOn { easel?.resize(view.bounds.size, scale: wideScale) }; if h == 2 { say("เครื่องร้อนมาก พักสักครู่เพื่อไม่ให้ดับ", 8) } }
         // เจอพื้นแล้วไม่ต้องหาระนาบต่อ
         let now = CACurrentMediaTime()
         if planes, haveFloor, readyAt > 0, now - readyAt > 25, lostAt == 0 { planes = false; run(reset: false) }
@@ -279,7 +269,7 @@ import Combine
         var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand
         a.hands = demoHands ?? hands.compactMap { h in h.state.map { ($0, h.pinching) } }
         a.buttons = palm.buttons; a.alpha = palm.alpha
-        if demoHands == nil, !prefs.gaze, let h = logic.state, h.near > 0.55, finger == nil, cursor.isEnabled, let c = cursorAt, let p = view.project(c) { a.beam = (h.pinch, p, h.size) }
+        if demoHands == nil, !prefs.gaze, let h = logic.state, h.near > 0.55, finger == nil, cursor.isEnabled, let c = cursorAt, let p = project(c) { a.beam = (h.pinch, p, h.size) }
         if vr { stereo.renderer.setHands(a, view: view.bounds.size, distance: a.hands.first.map { depth($0.state) } ?? 0.5, seen: wideOn ? (demoHands != nil ? t : hands.compactMap { $0.state?.stamp }.max() ?? t) : nil); glove.show(HandArt()) } else { glove.show(a) }
     }
 
@@ -289,7 +279,16 @@ import Combine
         for p in panels where p !== carrying { if let h = p.hit(o, d, slop: slop, keep: old?.panel === p ? old?.spot?.id : nil), best == nil || h.distance < best!.distance { best = h } }
         return best
     }
-    private func ray(_ p: CGPoint) -> (V3, V3)? { view.ray(through: p).map { ($0.origin, simd_normalize($0.direction)) } }
+    /// จุดบนภาพ -> เส้นที่มองออกไป และจุดในห้อง -> จุดบนภาพ ตอนใช้กล้องอัลตร้าไวด์คิดจากท่าหัวเอง
+    private func ray(_ p: CGPoint) -> (V3, V3)? {
+        guard wideOn else { return view.ray(through: p).map { ($0.origin, simd_normalize($0.direction)) } }
+        let b = view.bounds, x = Float((p.x - b.midX) / fx), y = Float((p.y - b.midY) / fx); return (eye, simd_normalize(fwd + wideSide * x - simd_cross(wideSide, fwd) * y))
+    }
+    private func project(_ w: V3) -> CGPoint? {
+        guard wideOn else { return view.project(w) }
+        let d = w - eye, z = simd_dot(d, fwd), b = view.bounds; guard z > 0.05 else { return nil }
+        return CGPoint(x: b.midX + fx * CGFloat(simd_dot(d, wideSide) / z), y: b.midY - fx * CGFloat(simd_dot(d, simd_cross(wideSide, fwd)) / z))
+    }
     private func look() {
         if fit != nil { aim = nil; cursorAt = nil; cursor.isEnabled = false; return }
         if held != nil && carrying == nil { placeCursor(held); return }
@@ -425,12 +424,12 @@ import Combine
         guard want, let w = web, let p = panel(.web), let q = liveCorners(p) else { if live { live = false; web?.web.layer.transform = CATransform3DIdentity; stage.dot.isHidden = true; parkWeb() }; return }
         if !live { live = true; w.web.layer.anchorPoint = .zero; w.web.layer.position = .zero; w.web.layer.cornerRadius = 16; w.web.layer.masksToBounds = true; w.web.isUserInteractionEnabled = false; stage.insertSubview(w.web, aboveSubview: view) }
         w.web.layer.position = .zero; w.web.layer.transform = Engine.warp(w.web.bounds.size, q)
-        if let a = aim, a.panel === p, let c = view.project(a.world) { stage.dot.isHidden = false; stage.dot.center = view.convert(c, to: stage) } else { stage.dot.isHidden = true }
+        if let a = aim, a.panel === p, let c = project(a.world) { stage.dot.isHidden = false; stage.dot.center = view.convert(c, to: stage) } else { stage.dot.isHidden = true }
     }
     private func liveCorners(_ p: Panel) -> [CGPoint]? {
         let r = WebWindow.box, pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         var out: [CGPoint] = []
-        for q in pts { let w = p.body.convert(position: p.local(q), to: nil); guard simd_dot(w - eye, fwd) > 0.1, let s = view.project(w) else { return nil }; out.append(view.convert(s, to: stage)) }
+        for q in pts { let w = p.body.convert(position: p.local(q), to: nil); guard simd_dot(w - eye, fwd) > 0.1, let s = project(w) else { return nil }; out.append(view.convert(s, to: stage)) }
         let area = (out[2].x - out[0].x) * (out[3].y - out[1].y) - (out[3].x - out[1].x) * (out[2].y - out[0].y)
         return area > 100 ? out : nil // หันหลังให้หรือเอียงเกินไป ไม่ต้องวาง
     }
@@ -498,30 +497,31 @@ import Combine
 
     // MARK: กล้องอัลตร้าไวด์
     private let wideEye = WideEye(), beat = Beat()
-    private var wideOn = false, waitTold = 0.0, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
+    private var wideOn = false, waitTold = 0.0, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0)
     /// พัก ARKit แล้วใช้กล้องอัลตร้าไวด์แทน หน้าต่างอยู่ที่เดิมในห้อง แต่จะรู้แค่ทิศที่หัน ไม่รู้ว่าเดิน
     private func openWide() {
         guard vr, !wideOn else { return }
-        guard !wideEye.dead, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { if !isDemo { say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) }; return }
+        func no(_ why: String) { Trace.mark("กว้าง: เปิดไม่ได้ " + why); if !isDemo { say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
+        guard !wideEye.dead, !easelBad, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { no("กล้อง \(!wideEye.dead) ตัววาด \(!easelBad)"); return }
+        if easel == nil {
+            Trace.mark("กว้าง: สร้างตัววาด")
+            guard #available(iOS 18.0, *) else { no("ต้องใช้ iOS 18"); return }
+            do { easel = try Canvas(stereo.renderer) } catch { no("\(error)"); return }
+        }
+        guard let easel else { return }
         if carrying != nil { drop() }
         // ถอดหน้าต่างออกจากหมุดของ ARKit ให้หมดก่อนพัก แล้วค่อยปักใหม่ที่เดิม
         Trace.mark("กว้าง: ถอดหน้าต่าง \(panels.count)")
         let hung = panels.filter { $0.anchor != nil }.map { ($0, $0.root.transformMatrix(relativeTo: nil)) }; for (p, _) in hung { p.remove(from: view) }
         wideOn = true; wideAgain = false; wideFine = false; wideSince = CACurrentMediaTime(); wideAt = 0; lostAt = 0; frameTime = 0
         pivot = eye - simd_quatf(angle: -heading, axis: V3(0, 1, 0)).act(Neck.reach); stereo.renderer.neck.face(heading)
-        #if targetEnvironment(simulator)
-        room.scene.anchors.filter { $0.name == "cam" }.forEach { room.scene.removeAnchor($0) }; let v = spare ?? ARView(frame: room.frame)
-        #else
-        Trace.mark("กว้าง: พัก ARKit"); room.session.pause()
-        Trace.mark("กว้าง: สร้างภาพชุดใหม่"); let v = spare ?? ARView(frame: room.frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
+        #if !targetEnvironment(simulator)
+        Trace.mark("กว้าง: พัก ARKit"); view.session.pause()
         #endif
-        if spare == nil { spare = v; dress(v) }; Trace.mark("กว้าง: ย้ายของ"); move(to: v); Trace.mark("กว้าง: ย้ายแล้ว")
-        view.contentScaleFactor = wideScale
-        let c = wideCam ?? PerspectiveCamera(); c.camera.near = 0.02; c.camera.far = 900; c.camera.fieldOfViewInDegrees = 2 * atan(wideTan * 0.75) * 180 / .pi; wideCam = c
-        c.setPosition(eye, relativeTo: nil); let a = AnchorEntity(world: .zero); a.addChild(c); view.scene.addAnchor(a); wideRoot = a
+        view.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil
+        Trace.mark("กว้าง: ย้ายของ"); easel.base.addChild(stand); easel.resize(view.bounds.size, scale: wideScale); easel.place(eye, simd_quatf(angle: -heading, axis: V3(0, 1, 0)), half: wideTan)
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); for (p, m) in hung { pin(p, m) }
-        Trace.mark("กว้าง: ปักหน้าต่างใหม่แล้ว"); beat.start(lag: prefs.beat); tuneVR()
-        wire(); view.renderCallbacks.postProcess = stereo.renderer.callback()
+        beat.start(lag: prefs.beat); tuneVR(); wire(); Trace.mark("กว้าง: เริ่มวาดเอง"); easel.begin { [weak self] dt in self?.update(dt) }
         wideEye.start(after: 0.6)
     }
     /// ภาพกว้างขึ้นสองเท่า ตัวหนังสือจึงต้องการจุดภาพมากขึ้น ถ้าเครื่องร้อนค่อยลด
@@ -541,31 +541,36 @@ import Combine
     private func closeWide() {
         guard wideOn else { return }
         if beat.now.sure > 3 { prefs.beat = beat.now.lag }
-        wideOn = false; wideEye.listen(nil); stereo.renderer.setRoom(nil); wideRoot?.removeFromParent(); wideRoot = nil
-        move(to: nil)
-        view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale); frameTime = 0
-        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR(); if vr { view.renderCallbacks.postProcess = stereo.renderer.callback() }
-        wideEye.stop { [weak self] in Task { @MainActor in guard let self, !self.wideOn else { return }; self.restartRoom() } } // รอให้กล้องปิดสนิทก่อน ARKit ถึงจะเปิดกล้องของมันได้
+        wideOn = false; wideEye.listen(nil); stereo.renderer.setRoom(nil); easel?.end(); if easelBad { easel = nil }
+        ground.addChild(stand); listen(); frameTime = 0
+        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR()
+        wideEye.stop { [weak self] in Task { @MainActor in
+            guard let self, !self.wideOn else { return }
+            self.restartRoom() // กล้องปิดสนิทแล้ว ARKit ถึงจะเปิดกล้องของมันได้
+            try? await Task.sleep(nanoseconds: 400_000_000) // ให้ ARKit เดินก่อน ค่อยต่อจอสองตากลับ
+            if self.vr, !self.wideOn { self.view.renderCallbacks.postProcess = self.stereo.renderer.callback() }
+        } }
     }
     /// ท่าหัวของเฟรมนี้จากเซนเซอร์
     private func poseWide() {
-        let now = CACurrentMediaTime(); guard let c = wideCam, let q = stereo.renderer.neck.at(now) else { return }
+        let now = CACurrentMediaTime(); guard let q = stereo.renderer.neck.at(now) else { return }
         eye = pivot + q.act(Neck.reach); fwd = q.act(V3(0, 0, -1)); wideSide = q.act(V3(1, 0, 0)); axes = Gaze(fwd, last: heading); heading = axes.heading
-        fx = view.bounds.width / 2 / CGFloat(wideTan); c.setPosition(eye, relativeTo: nil); c.setOrientation(q, relativeTo: nil); stereo.renderer.shot(now)
+        fx = view.bounds.width / 2 / CGFloat(wideTan); easel?.place(eye, q, half: wideTan); stereo.renderer.shot(now)
     }
     private func feedWide() {
         let now = CACurrentMediaTime()
+        if !easelBad, let bad = easel?.trouble { easelBad = true; giveUp("ตัววาดมีปัญหา " + bad); return }
         guard let s = wideEye.take(after: frameTime) else {
             // กล้องที่เคยได้ภาพแล้วเงียบไป: เปิดใหม่หนึ่งครั้ง ถ้ายังไม่ได้ใช้กล้องเดิม จะได้ไม่มืดอยู่ในแว่น (ตอนเปิดครั้งแรก WideEye ลองซ้ำให้เอง)
             let quiet = now - max(wideSince, wideAt)
             if wideAt > 0, quiet > 2.5, !wideAgain { wideAgain = true; Trace.mark("กว้าง: ภาพหยุด เปิดใหม่"); wideEye.start(after: 0) }
             if quiet > 2.5, now > waitTold { waitTold = now + 4; say("กำลังเปิดกล้อง รอสักครู่", 4) }
-            if quiet > 11 || wideEye.dead { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
+            if quiet > 11 || wideEye.dead && !demoWide { giveUp("ไม่มีภาพจากกล้อง") }
             return
         }
-        frameTime = s.time; wideAt = now; wideAgain = false; if !wideFine, now - wideSince > 6 { wideFine = true; Trace.mark("กว้าง: ใช้ได้") }
+        frameTime = s.time; wideAt = now; wideAgain = false; if !wideFine, easel?.live == true, now - wideSince > 6 { wideFine = true; Trace.mark("กว้าง: ใช้ได้") }
         let w = Float(CVPixelBufferGetWidth(s.pixel)), h = Float(CVPixelBufferGetHeight(s.pixel)), t = w / 2 / s.lens.fx
-        if abs(t - wideTan) > 0.002 { wideTan = t; wideCam?.camera.fieldOfViewInDegrees = 2 * atan(h / 2 / s.lens.fy) * 180 / .pi }
+        if abs(t - wideTan) > 0.002 { wideTan = t }
         if !ready { ready = true; readyAt = now }
         tuneVR() // จังหวะกล้องที่วัดได้เปลี่ยนไปเรื่อยๆ จนนิ่ง
         let left = view.window?.windowScene?.interfaceOrientation == .landscapeLeft; if left != flipped { feel(true); wire() } // หมุนมือถือกลับด้านทั้งที่ใส่อยู่
@@ -579,11 +584,15 @@ import Combine
             if brain.feed(HandBrain.Frame(pixel: s.pixel, depth: nil, time: s.time, lens: s.lens, flipped: flipped, display: d, view: size, pose: p)) { lastFind = now }
         } else if finder.feed(s.pixel, depth: nil, time: s.time, orientation: flipped ? .landscapeLeft : .landscapeRight, display: d, view: size) { lastFind = now; sentPose = p }
     }
+    private func giveUp(_ why: String) {
+        wideSince = CACurrentMediaTime() + 60; Trace.mark("กว้าง: กลับไปกล้องปกติ " + why)
+        later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) }
+    }
     /// บรรทัดบอกสภาพ แบบเดียวกับหน้าเว็บลองแว่น
     private var eyesight: String {
         let screen = "จอ \(((min(stereo.quality, UIScreen.main.nativeScale) * 10).rounded()) / 10) เท่า \(Int(fps.rounded()))/วิ"
         guard vr else { return "ยังไม่ได้เข้าแว่น · " + screen }
-        let note = wideEye.note, stuck = note.isEmpty ? "" : " · อัลตร้าไวด์: " + note.prefix(70)
+        let note = easelBad ? "ตัววาดใช้กับเครื่องนี้ไม่ได้" : wideEye.note, stuck = note.isEmpty ? "" : " · อัลตร้าไวด์: " + note.prefix(70)
         guard wideOn else { return "กล้องปกติของ ARKit · " + screen + (stereo.renderer.spin.trust > 0.5 ? " · หมุนตามหัวแล้ว" : "") + stuck }
         if wideEye.rate == 0 { return "กำลังเปิดกล้องอัลตร้าไวด์ · " + screen + stuck }
         let b = beat.now, wide = Int((atan(wideTan * Float(prefs.look.span)) * 360 / .pi).rounded()), ms = Int((late * 1000).rounded())
@@ -796,14 +805,15 @@ import Combine
     /// ปักไว้กับห้องจริง ARKit จะคอยแก้ตำแหน่งให้ตรงเมื่อรู้จักห้องมากขึ้น
     private func pin(_ p: Panel, _ at: simd_float4x4) {
         var m = at; if !m.ok { let q = eye + fwd * 1.2; m = simd_float4x4(q, facing(q, eye: eye)) } // กันค่าพัง หน้าต่างจะได้ไม่หายไปเฉยๆ
-        p.remove(from: view)
-        #if targetEnvironment(simulator)
-        let a = AnchorEntity(world: m)
-        #else
-        let a: AnchorEntity
-        if wideOn { a = AnchorEntity(world: m) } else { let r = ARAnchor(name: "window", transform: m); view.session.add(anchor: r); p.arAnchor = r; a = AnchorEntity(anchor: r) }
-        #endif
-        p.root.transform = .identity; a.addChild(p.root); view.scene.addAnchor(a); p.anchor = a
+        p.remove(from: view); p.root.transform = .identity
+        if wideOn { let a = Entity(); a.transform = Transform(matrix: m); a.addChild(p.root); stand.addChild(a); p.anchor = a } else {
+            #if targetEnvironment(simulator)
+            let a = AnchorEntity(world: m)
+            #else
+            let r = ARAnchor(name: "window", transform: m); view.session.add(anchor: r); p.arAnchor = r; let a = AnchorEntity(anchor: r)
+            #endif
+            a.addChild(p.root); view.scene.addAnchor(a); p.anchor = a
+        }
         if !panels.contains(where: { $0 === p }) { panels.append(p) }
     }
     private func pin(_ p: Panel, at pos: V3, tilt: Float = 0.7) { pin(p, simd_float4x4(pos, facing(pos, eye: eye, tilt: tilt))) }
@@ -850,12 +860,12 @@ import Combine
         if !quiet { say("เรียงหน้าต่างไว้ตรงหน้าแล้ว", 3) }
     }
     /// ทำห้องจริงให้มืดลง หน้าต่างกับมือจะเด่นขึ้น เป็นแผ่นดำโปร่งอยู่หลังทุกอย่าง
-    private var shade: ModelEntity?, shadeAnchor: AnchorEntity?, shadeAt = -1.0
+    private var shade: ModelEntity?, shadeAt = -1.0
     private func stepShade() {
         let want = world != nil && !outside || wideOn ? 0 : prefs.dim // กล้องอัลตร้าไวด์ลดแสงในตัววาดเอง
         if want != shadeAt {
             shadeAt = want
-            if shade == nil { let e = ModelEntity(mesh: .generatePlane(width: 30, height: 30), materials: []), a = AnchorEntity(world: .zero); a.addChild(e); view.scene.addAnchor(a); shade = e; shadeAnchor = a }
+            if shade == nil { let e = ModelEntity(mesh: .generatePlane(width: 30, height: 30), materials: []); stand.addChild(e); shade = e }
             shade?.model?.materials = [Kit.flat(.black, Float(want))]; shade?.isEnabled = want > 0.01
         }
         guard let e = shade, e.isEnabled else { return }
@@ -986,15 +996,14 @@ import Combine
             let raw = await WorldRaw.load(i)
             guard token == worldToken else { return } // ผู้ใช้เปลี่ยนใจไปฉากอื่นแล้ว
             guard let raw, let w = WorldScene(raw: raw, eye: eye, yaw: heading, floorY: floorY) else { leaveWorld(); say("เปิดฉากนี้ไม่ได้ ลองใหม่อีกครั้ง"); return }
-            worldAnchor?.removeFromParent()
-            let a = AnchorEntity(world: .zero); a.addChild(w.root); view.scene.addAnchor(a)
-            worldAnchor = a; world = w; worldIndex = i; outside = false; worldStart = eye
+            world?.root.removeFromParent(); stand.addChild(w.root)
+            world = w; worldIndex = i; outside = false; worldStart = eye
             setBackground(UIColor(hex: WorldScene.all[i].fog)); redraw(.worlds)
             say("เดินได้จริงในระยะ \(Int(prefs.safe)) เมตร ถ้าออกนอกระยะจะเห็นห้องจริง", 7)
         }
     }
     private func leaveWorld() {
-        worldAnchor?.removeFromParent(); worldAnchor = nil; world = nil; worldIndex = -1; outside = false
+        world?.root.removeFromParent(); world = nil; worldIndex = -1; outside = false
         setBackground(nil); redraw(.worlds)
     }
     private var worldStart = V3.zero
@@ -1007,11 +1016,12 @@ import Combine
         #endif
     }
     private func setBackground(_ c: UIColor?) {
+        if wideOn { easel?.backdrop(c); return } // ห้องจริงจากกล้องอัลตร้าไวด์ ตัววาดสองตาใส่ข้างหลังให้เอง
         #if targetEnvironment(simulator)
-        view.environment.background = .color(c ?? (wideOn ? .clear : UIColor(hex: 0x6E6A78)))
+        view.environment.background = .color(c ?? UIColor(hex: 0x6E6A78))
         #else
         // ฉากเสมือนบังภาพกล้องไว้หมดอยู่แล้ว เหลือให้เห็นเฉพาะตรงที่ระบบตัดเป็นรูปมือ จึงเห็นมือจริงอยู่ในฉาก
-        view.environment.background = wideOn ? .color(c ?? .clear) : .cameraFeed() // กล้องอัลตร้าไวด์วาดอยู่ข้างหลังเอง
+        view.environment.background = .cameraFeed()
         #endif
     }
     private func stepWorld(_ dt: Float) {

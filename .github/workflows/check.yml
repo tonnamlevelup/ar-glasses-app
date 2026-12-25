@@ -4,7 +4,7 @@ permissions: { contents: write }
 concurrency: { group: check, cancel-in-progress: true }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [xcode-27, macos-26], v: [new] } }
+    strategy: { fail-fast: false, matrix: { os: [xcode-27, macos-26, macos-15], v: [new] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

@@ -72,7 +72,7 @@ import UIKit
     private var sparkLeft: Float = 0
     private var texture: TextureResource?, backTexture: TextureResource?
     private var glowID: String?
-    var anchor: AnchorEntity?
+    var anchor: Entity?
     var arAnchor: ARAnchor?
     var scale: Float = 1
     private var grow: Float = 0.8
