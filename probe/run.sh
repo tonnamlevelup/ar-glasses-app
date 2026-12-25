@@ -5,4 +5,9 @@ xcrun swiftc -swift-version 5 -O -parse-as-library -target $(uname -m)-apple-mac
 for m in gpu canvas nonar nonar-early; do
   ./probe/run $m > "$O/probe-$m.txt" 2>&1 & p=$!; ( sleep 45; kill -9 $p 2>/dev/null ) & w=$!; wait $p; r=$?; kill $w 2>/dev/null; echo "PROBE จบด้วยรหัส $r" >> "$O/probe-$m.txt"; echo "== $m"; grep -a "PROBE\|atal" "$O/probe-$m.txt"
 done
+for m in canvas nonar; do
+  ( lldb --batch -o "run $m" -k "bt 25" -k "register read" -k "disassemble --pc --count 6" -k "disassemble --start-address '\$pc-60' --count 24" -k "quit" ./probe/run > "$O/lldb-$m.txt" 2>&1 & p=$!; ( sleep 120; kill -9 $p 2>/dev/null ) & w=$!; wait $p; kill $w 2>/dev/null )
+  echo "== lldb $m"; grep -vE "warning" "$O/lldb-$m.txt" | head -80
+done
+sysctl -a 2>/dev/null | grep -E "^hw\.|machdep.cpu.brand|kern.hv" > "$O/sysctl.txt"; ioreg -l -w0 2>/dev/null | grep -iE "gpu-core|IOGPU|Paravirt|MetalPlugin" | cut -c1-200 | head -40 > "$O/ioreg.txt"
 cp out/canvas-*.png "$O/" 2>/dev/null; sleep 6; for f in $(ls -t ~/Library/Logs/DiagnosticReports/run-* 2>/dev/null | head -3); do cp "$f" "$O/crash-$(basename "$f").txt"; done; true

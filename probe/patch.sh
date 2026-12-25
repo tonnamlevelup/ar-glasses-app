@@ -17,7 +17,7 @@ enum Dump {
     static let dir = ProcessInfo.processInfo.environment["DUMP"]
     @MainActor static func start() {
         NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { x in
-            MainActor.assumeIsolated { guard let s = x.object as? UIWindowScene else { return }; let z = CGSize(width: 874, height: 402 + 28); s.sizeRestrictions?.minimumSize = z; s.sizeRestrictions?.maximumSize = z; print("DUMP หน้าต่าง \(s.effectiveGeometry.coordinateSpace.bounds)") }
+            MainActor.assumeIsolated { guard let s = x.object as? UIWindowScene else { return }; let z = CGSize(width: 874, height: 402 + 28); s.sizeRestrictions?.minimumSize = z; s.sizeRestrictions?.maximumSize = z; print("DUMP หน้าต่าง \(s.coordinateSpace.bounds)") }
         }
     }
     static func take(_ b: any MTLCommandBuffer, _ t: any MTLTexture) {
