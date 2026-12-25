@@ -1,0 +1,36 @@
+name: Simulator check
+on: { push: { branches: [check] } }
+permissions: { contents: write }
+concurrency: { group: check, cancel-in-progress: true }
+jobs:
+  look:
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-26-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
+          xcodegen generate
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}"); echo "DEV=$DEV" >> $GITHUB_ENV; xcrun simctl boot "$DEV" &
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null
+          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO build 2>&1 | tee sim.log | grep -E "error:|BUILD|fatal" | sort -u || (tail -60 sim.log; exit 1)
+      - name: Run
+        run: |
+          mkdir -p out; date; xcrun simctl bootstatus "$DEV" -b; date; sleep 10
+          system_profiler SPDisplaysDataType | grep -iE "chipset|metal" > out/gpu.txt || true
+          xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/ARGlasses.app
+          for d in $(cat .github/shots.txt); do
+            SIMCTL_CHILD_DEMO=$d xcrun simctl launch --terminate-running-process --console-pty "$DEV" com.tonnamlevelup.arglasses2 > out/$d.log 2>&1 &
+            sleep ${WAIT:-22}; xcrun simctl io "$DEV" screenshot out/$d.png || true
+            xcrun simctl spawn "$DEV" launchctl list | grep arglasses >/dev/null || echo "$d" >> out/crashed.txt
+          done
+          sleep 6; for f in $(ls -t ~/Library/Logs/DiagnosticReports/ARGlasses* 2>/dev/null | head -2); do cp "$f" out/crash-$(basename "$f").txt; done
+          xcrun simctl spawn "$DEV" log show --last 4m --style compact --predicate 'process == "ARGlasses"' 2>/dev/null | grep -iE "STEREO|fatal|assert|fail|crash|validation|exception|metal" | cut -c1-400 | tail -80 > out/syslog.txt || true
+      - name: Save
+        if: always()
+        run: |
+          cd out && for f in *.png; do sips -Z 1500 "$f" >/dev/null; done; git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "${{ matrix.os }} ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-${{ matrix.os }}

@@ -1,1 +1,1 @@
-vrset0 vrset1 vrset2 vrwide vrfit1 play
+vrset0 menu
