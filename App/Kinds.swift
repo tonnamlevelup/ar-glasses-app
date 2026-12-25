@@ -103,6 +103,8 @@ final class Prefs {
     private var lookNow: Fit.Look?
     /// จังหวะกล้องอัลตร้าไวด์ที่วัดไว้ (วินาที)
     var beat: Double? { get { d.object(forKey: "vrBeat") as? Double } set { d.set(newValue, forKey: "vrBeat") } }
+    /// รุ่นที่เคยเปิดกล้องอัลตร้าไวด์กลับให้เองแล้ว
+    var wideTry: Int { get { d.integer(forKey: "wideTry") } set { d.set(newValue, forKey: "wideTry") } }
     var dwell: Bool { get { d.object(forKey: "dwell") as? Bool ?? true } set { d.set(newValue, forKey: "dwell") } }
     var stride: Double { get { d.object(forKey: "stride") as? Double ?? 1 } set { d.set(newValue, forKey: "stride") } }
     /// ความมืดของห้องจริง 0 = ปกติ
