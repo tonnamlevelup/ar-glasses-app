@@ -12,14 +12,14 @@ jobs:
   build:
     if: "!contains(github.event.head_commit.message, '[only]')" # [only] = ทดสอบในตัวจำลองอย่างเดียว ประหยัดนาที
     runs-on: macos-26-intel # เครื่องแบบ arm64 คิวยาวมาก แบบ Intel ว่างและมี Xcode ตัวเดียวกัน
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           xcodebuild -version
           xcrun simctl list devices available | grep -i iphone | head -20
-          which xcodegen || brew install xcodegen
+          which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/x.zip" | shasum -a 256 -c - && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; } # brew บนเครื่อง Intel ต้องสร้างเองสิบนาที
           xcodegen generate
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build for iPhone
@@ -50,13 +50,13 @@ jobs:
   shots:
     if: contains(github.event.head_commit.message, '[shots]')
     runs-on: macos-26-intel # เครื่องแบบ arm64 คิวยาวมาก แบบ Intel ว่างและมี Xcode ตัวเดียวกัน
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Build for Simulator
         run: |
           set -o pipefail
-          which xcodegen || brew install xcodegen
+          which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/x.zip" | shasum -a 256 -c - && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; } # brew บนเครื่อง Intel ต้องสร้างเองสิบนาที
           xcodegen generate
           xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO build \
