@@ -17,7 +17,7 @@ jobs:
           for f in *.swiftinterface; do python3 - "$f" <<'P'
           import sys,re
           p=sys.argv[1]; s=open(p,encoding='utf-8').read().split('\n'); out=[]; i=0
-          want=re.compile(r'RealityRenderer|class ARView|extension RealityKit\.ARView|PostProcess|RenderCallbacks|RenderingEffects|struct PerspectiveCamera|class PerspectiveCamera|ImageBasedLight|struct EnvironmentResource|class EnvironmentResource|DrawableQueue')
+          want=re.compile(r'RealityRenderer|PerspectiveCameraComponent|ProjectiveTransform|AntialiasingMode|FieldOfView|protocol EntityCollection|class AnchorEntity|struct AnchoringComponent|class ARView|extension RealityKit\.ARView|PostProcess|RenderCallbacks|RenderingEffects|struct PerspectiveCamera|class PerspectiveCamera|ImageBasedLight|struct EnvironmentResource|class EnvironmentResource|DrawableQueue')
           while i<len(s):
               l=s[i]
               if want.search(l) and l.rstrip().endswith('{') and not l.startswith(' '):
