@@ -1,0 +1,42 @@
+name: Mac check
+on: { push: { branches: [mac-check] } }
+permissions: { contents: write }
+concurrency: { group: mac-check, cancel-in-progress: true }
+jobs:
+  small:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Small test
+        run: sw_vers; xcodebuild -version; probe/run.sh "$PWD/seen"
+      - name: Save
+        if: always()
+        run: |
+          cd seen && for f in *.png; do [ -f "$f" ] && sips -Z 1200 "$f" >/dev/null; done; git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "small ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-mac-small
+  app:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail; mkdir -p seen; probe/patch.sh "$PWD"
+          which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
+          xcodegen generate; xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null; date
+          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO build > mac.log 2>&1 || true
+          grep -E "error:|BUILD|fatal" mac.log | sed "s#$PWD/##" | sort -u | head -80 | tee seen/build.txt; grep -q "BUILD SUCCEEDED" mac.log || { tail -40 mac.log > seen/build-tail.txt; exit 1; }
+      - name: Run
+        run: |
+          A=$(ls -d build/Build/Products/Release-maccatalyst/*.app | head -1); codesign -s - --force --deep "$A"; B="$A/Contents/MacOS/ARGlasses"; ls -la "$A/Contents/MacOS"
+          for d in menu vrset0 vrwide vrfit1; do
+            DEMO=$d DUMP="$PWD/seen/$d" "$B" > seen/$d.log 2>&1 & p=$!
+            sleep 26; screencapture -x seen/$d-screen.png || true; if kill -0 $p 2>/dev/null; then echo "$d ยังอยู่" >> seen/alive.txt; kill -9 $p; wait $p 2>/dev/null; else wait $p; echo "$d ปิดเอง รหัส $?" >> seen/alive.txt; fi
+          done; cat seen/alive.txt; sleep 5
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ARGlasses* 2>/dev/null | head -2); do cp "$f" "seen/crash-$(basename "$f").txt"; done; true
+      - name: Save
+        if: always()
+        run: |
+          cd seen && for f in *.png; do [ -f "$f" ] && sips -Z 1700 "$f" >/dev/null; done; git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "app ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-mac-app
