@@ -8,6 +8,7 @@ perl -pi -e 's/window\?\.screen\.nativeScale \?\? UIScreen\.main\.nativeScale/CG
 perl -pi -e 's/^(\s*)b\.present\(out\)$/$1Dump.take(b, out.texture); b.present(out)/' App/StereoView.swift
 perl -pi -e 's/init\(\) \{ Trace\.start\(\) \}/init() { Trace.start(); Dump.start() }/' App/AppMain.swift
 perl -pi -e 's/TARGETED_DEVICE_FAMILY: "1"/TARGETED_DEVICE_FAMILY: "1,2"\n    SUPPORTS_MACCATALYST: "YES"\n    DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: "NO"/; s/UIRequiredDeviceCapabilities: \[arm64\]/UIRequiredDeviceCapabilities: []/' project.yml
+cp probe/heap.m App/Heap.m
 cat > App/Dump.swift <<'S'
 import Metal
 import UIKit
