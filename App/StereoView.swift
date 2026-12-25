@@ -46,7 +46,7 @@ final class StereoRenderer: @unchecked Sendable {
     private var room: Room?, cache: CVMetalTextureCache?, look = Fit.Look(), flipped = false, late = 0.0
     var usableWide: Bool { pipeWide != nil && probe != nil }
     /// การ์ดจอเขียนบอกว่าภาพของแอปมีช่องโปร่งใสจริงไหม บางเครื่องให้ภาพแบบที่ไม่มี
-    private var probe: MTLBuffer?, glassy = false
+    private var probe: MTLBuffer?, glassy = false, flatDepth: MTLTexture?
     /// ค่าจากหน้าตั้งค่า และภาพกล้องเก่ากว่าเวลาที่แจ้งกี่วินาที
     func tune(_ l: Fit.Look, flipped f: Bool, late t: Double) { lock.lock(); look = l; flipped = f; late = t; lock.unlock() }
     /// ภาพใหม่จากกล้อง เรียกบนเธรดของกล้องได้เลย ใช้หน่วยความจำก้อนเดียวกับกล้อง ไม่ต้องคัดลอก
@@ -74,6 +74,7 @@ final class StereoRenderer: @unchecked Sendable {
         if let g = lib.makeFunction(name: "stereoWide") { pipeWide = try? device.makeComputePipelineState(function: g) }
         metal.device = device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = false; metal.maximumDrawableCount = 3; metal.isOpaque = true
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: false); d.usage = .shaderRead
+        let deep = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 4, height: 4, mipmapped: false); deep.usage = [.shaderRead, .renderTarget]; deep.storageMode = .private; flatDepth = device.makeTexture(descriptor: deep)
         blank = device.makeTexture(descriptor: d); blank?.replace(region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 64), bytesPerRow: 16)
     }
     func change(_ f: (inout Params) -> Void) { lock.lock(); f(&params); lock.unlock() }
@@ -138,7 +139,9 @@ final class StereoRenderer: @unchecked Sendable {
     nonisolated func callback() -> (ARView.PostProcessContext) -> Void { { @Sendable [weak self] x in self?.encode(x) } }
     /// เรียกจากเธรดเรนเดอร์ของ RealityKit
     func encode(_ x: ARView.PostProcessContext) {
-        if let b = x.commandBuffer.makeBlitCommandEncoder() {
+        // โหมดกล้องอัลตร้าไวด์: ภาพของชุดนี้ไม่มีใครเห็น (จอสองตาทับอยู่) ไม่ต้องคัดลอกให้เปลืองแรงเครื่อง
+        lock.lock(); let bare = room != nil; lock.unlock()
+        if !bare, let b = x.commandBuffer.makeBlitCommandEncoder() {
             if x.sourceColorTexture.pixelFormat == x.targetColorTexture.pixelFormat, x.sourceColorTexture.width == x.targetColorTexture.width, x.sourceColorTexture.height == x.targetColorTexture.height { b.copy(from: x.sourceColorTexture, to: x.targetColorTexture) }
             b.endEncoding()
         }
@@ -168,8 +171,10 @@ final class StereoRenderer: @unchecked Sendable {
             e.setTexture(wide.luma, index: 4); e.setTexture(wide.tone, index: 5); e.setTexture(mask, index: 6); e.setBytes(&r, length: MemoryLayout<RoomParams>.stride, index: 2)
             let hold = wide.hold; x.commandBuffer.addCompletedHandler { _ in _ = hold } // เก็บภาพกล้องไว้จนการ์ดจอใช้เสร็จ
         } else if p.test == 0, turning, let shot, let f = spin.offset(from: shot, to: show) { let m = Spin.rows(f); p.turn0 = m[0]; p.turn1 = m[1]; p.turn2 = m[2] }
+        // บางโหมดให้ภาพความลึกแบบหลายจุดต่อพิกเซล ซึ่งตัววาดอ่านไม่ได้ ใช้แผ่นเปล่าแทนและไม่อ่านความลึก
+        let plainDepth = x.sourceDepthTexture.textureType == .type2D; if !plainDepth { p.scene = 0 }
         e.setComputePipelineState(pipe)
-        e.setTexture(x.sourceColorTexture, index: 0); e.setTexture(x.sourceDepthTexture, index: 1); e.setTexture(hand, index: 2); e.setTexture(out.texture, index: 3)
+        e.setTexture(x.sourceColorTexture, index: 0); e.setTexture(plainDepth ? x.sourceDepthTexture : flatDepth, index: 1); e.setTexture(hand, index: 2); e.setTexture(out.texture, index: 3)
         p.count = p.ipd > 0 ? Int32(list.count) : 0; p.ground = p.ipd > 0 && floor != nil ? 1 : 0; list.append(floor ?? Plane())
         e.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0); e.setBytes(&list, length: MemoryLayout<Plane>.stride * list.count, index: 1)
         let w = pipe.threadExecutionWidth, h = max(1, pipe.maxTotalThreadsPerThreadgroup / w)

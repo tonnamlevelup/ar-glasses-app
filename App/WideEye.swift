@@ -8,6 +8,8 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
     /// lens = ระยะโฟกัสและจุดกลางของเลนส์ (จุดภาพ), hd = สีแบบ BT.709
     struct Shot { let pixel: CVPixelBuffer, time: Double, lens: Lens, hd: Bool }
     private let session = AVCaptureSession(), queue = DispatchQueue(label: "wide.eye", qos: .userInteractive), lock = NSLock()
+    /// ระบบไม่ยอมให้ตั้งกล้องนี้ ไม่ต้องลองอีกจนกว่าจะเปิดแอปใหม่
+    private(set) var dead = false
     private var built = false, first = true, shot: Shot?, fps = 0.0, before = 0.0, onShot: ((Shot) -> Void)?
     /// เรียกบนเธรดของกล้องทันทีที่ได้ภาพ (nil = เลิกฟัง)
     func listen(_ f: ((Shot) -> Void)?) { lock.lock(); onShot = f; lock.unlock() }
@@ -15,15 +17,18 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
 
     func start() {
         queue.async { [self] in
-            if !built { built = build() }
-            lock.lock(); shot = nil; fps = 0; before = 0; lock.unlock()
-            Trace.mark("กว้าง: ตั้งกล้องแล้ว \(built)")
-            if built, !session.isRunning { session.startRunning() }
-            Trace.mark("กว้าง: สั่งเปิดกล้องแล้ว \(session.isRunning)")
+            guard !dead else { return }
+            let bad = ARCatch {
+                if !built { built = build() }
+                lock.lock(); shot = nil; fps = 0; before = 0; lock.unlock(); Trace.mark("กว้าง: ตั้งกล้องแล้ว \(built)")
+                if built, !session.isRunning { session.startRunning() }
+            }
+            // ระบบไม่ยอมให้ตั้งกล้องแบบนี้: เลิกใช้กล้องนี้จนกว่าจะเปิดแอปใหม่ แล้วแอปจะกลับไปกล้องปกติเอง
+            if let bad { dead = true; Trace.mark("กว้าง: ระบบไม่ยอม " + bad) } else { Trace.mark("กว้าง: สั่งเปิดกล้องแล้ว \(session.isRunning)") }
         }
     }
     /// เปิดใหม่อีกครั้ง ใช้ตอนกล้องเงียบ เช่น ARKit ยังไม่ทันคืนกล้องให้
-    func again() { queue.async { [self] in session.stopRunning(); if !built { built = build() }; if built { session.startRunning() } } }
+    func again() { queue.async { [self] in guard !dead else { return }; session.stopRunning(); if !built { built = build() }; if built { session.startRunning() } } }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() }; lock.lock(); shot = nil; lock.unlock() } }
     /// ภาพล่าสุด ถ้าใหม่กว่าเวลานี้
     func take(after t: Double) -> Shot? { lock.lock(); defer { lock.unlock() }; guard let s = shot, s.time > t else { return nil }; return s }

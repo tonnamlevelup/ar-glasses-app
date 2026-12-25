@@ -501,7 +501,7 @@ import Combine
     private var wideOn = false, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
     /// พัก ARKit แล้วใช้กล้องอัลตร้าไวด์แทน หน้าต่างอยู่ที่เดิมในห้อง แต่จะรู้แค่ทิศที่หัน ไม่รู้ว่าเดิน
     private func openWide() {
-        guard vr, !wideOn, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { return }
+        guard vr, !wideOn, !wideEye.dead, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { return }
         if carrying != nil { drop() }
         // ถอดหน้าต่างออกจากหมุดของ ARKit ให้หมดก่อนพัก แล้วค่อยปักใหม่ที่เดิม
         Trace.mark("กว้าง: ถอดหน้าต่าง \(panels.count)")
