@@ -1350,12 +1350,17 @@ import Combine
             case "vrmenu": openMenu(); setVR(true)
             case "vrset0", "vrset1", "vrset2": vrTab = Int(name.suffix(1)) ?? 0; open(.vr)
             #if targetEnvironment(simulator)
-            case "vrwide": // ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ
+            case "vrwide", "vrglobe", "vrcycle": // ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ vrcycle = เข้าออกแว่นซ้ำๆ
                 view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
-                for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
-                demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
+                if name == "vrglobe" { open(.globe) } else { for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } } }
                 let img = FakeCamera.picture([FakeCamera.Hand(shape: FakeCamera.sideOpen, at: CGPoint(x: 560, y: 480), size: 150)]), f = Float(FakeCamera.W) / 2 / tan(Float(25) * .pi / 180) * 0.75
-                if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                for i in 1...(name == "vrcycle" ? 3 : 1) {
+                    demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
+                    if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                    guard name == "vrcycle" else { break }
+                    try? await Task.sleep(nanoseconds: 3_000_000_000); let drawn = stereo.renderer.frames, on = wideOn; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    print("CYCLE \(i) อัลตร้าไวด์ \(on) วาดไป \(drawn) ภาพ ออกแล้ว \(!vr && !wideOn) หน้าต่าง \(panels.filter { $0.anchor != nil }.count)/\(panels.count) อยู่ในฉาก \(panels.filter { $0.root.scene === view.scene }.count)")
+                }
             #endif
             case "vrfit1", "vrfit2", "vrfit3": // หน้าปรับแว่นทีละขั้น
                 startFit(); for _ in 1..<(Int(name.suffix(1)) ?? 1) { try? await Task.sleep(nanoseconds: 900_000_000); nextFit() }

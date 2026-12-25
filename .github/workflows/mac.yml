@@ -17,7 +17,7 @@ jobs:
           git add -A && git commit -qm "small ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-mac-small
   app:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -26,21 +26,8 @@ jobs:
           which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
           xcodegen generate; xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null; date
           xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO build > mac.log 2>&1 || true
-          grep -E "error:|BUILD|fatal" mac.log | sed "s#$PWD/##" | sort -u | head -80 | tee seen/build.txt; grep -q "BUILD SUCCEEDED" mac.log || { tail -40 mac.log > seen/build-tail.txt; exit 1; }
+          grep -E "error:|BUILD|fatal" mac.log | sed "s#$PWD/##" | sort -u | head -80 | tee seen/build.txt; grep -q "BUILD SUCCEEDED" mac.log || { tail -40 mac.log > seen/build-tail.txt; GH_TOKEN=${{ github.token }} probe/app.sh ""; exit 1; }
       - name: Run
-        run: |
-          A=$(ls -d "$PWD"/build/Build/Products/Release-maccatalyst/*.app | head -1); codesign -s - --force --deep "$A"; B="$A/Contents/MacOS/ARGlasses"; I=com.tonnamlevelup.arglasses2
-          defaults write $I NSQuitAlwaysKeepsWindows -bool false; defaults write $I ApplePersistenceIgnoreState -bool true
-          for d in vrwide menu vrmenu vrset0 vrfit1; do
-            rm -rf ~/Library/"Saved Application State"/$I.savedState; : > seen/$d.log
-            open -n -F -a "$A" --env DEMO=$d --env DUMP="$PWD/seen/$d" -o "$PWD/seen/$d.log" --stderr "$PWD/seen/$d.log" || true
-            sleep 24; screencapture -x seen/$d-screen.png || true
-            if pgrep -x ARGlasses >/dev/null; then echo "$d ยังอยู่" >> seen/alive.txt; pkill -TERM -x ARGlasses || true; sleep 2; pkill -KILL -x ARGlasses || true; else echo "$d ปิดเอง" >> seen/alive.txt; fi; sleep 1
-          done; cat seen/alive.txt; sleep 4
-          if grep -q "ปิดเอง" seen/alive.txt; then d=$(grep "ปิดเอง" seen/alive.txt | head -1 | cut -d' ' -f1); ( DEMO=$d DUMP="$PWD/seen/lldb-$d" lldb --batch -o run -k "bt 40" -k "register read rax rdi rsi" -k quit "$B" > seen/lldb-$d.txt 2>&1 & q=$!; ( sleep 100; kill -9 $q 2>/dev/null ) & wait $q || true ); fi
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ARGlasses* 2>/dev/null | head -2); do cp "$f" "seen/crash-$(basename "$f").txt"; done; true
-      - name: Save
-        if: always()
-        run: |
-          cd seen && for f in *.png; do [ -f "$f" ] && sips -Z 1700 "$f" >/dev/null; done; git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -qm "app ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-mac-app
+        timeout-minutes: 12
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: probe/app.sh "vrwide vrglobe vrcycle vrmenu vrfit1 menu"
