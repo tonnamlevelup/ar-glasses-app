@@ -102,7 +102,7 @@ import Combine
         UIDevice.current.isBatteryMonitoringEnabled = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers]) // วิดีโอมีเสียงแม้เปิดโหมดเงียบ
         let c = NotificationCenter.default
-        c.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.slim() } }
+        c.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("ระบบเตือนว่าหน่วยความจำใกล้เต็ม"); Task { @MainActor in self?.slim() } }
         c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.prefs.brainTries = 0 } } // ผู้ใช้ออกจากแอปเอง ไม่ใช่แอปดับ
         c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in Trace.rest(); Task { @MainActor in self?.pause() } }
         c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("เปิดอยู่"); Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
@@ -501,7 +501,8 @@ import Combine
     private var wideOn = false, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
     /// พัก ARKit แล้วใช้กล้องอัลตร้าไวด์แทน หน้าต่างอยู่ที่เดิมในห้อง แต่จะรู้แค่ทิศที่หัน ไม่รู้ว่าเดิน
     private func openWide() {
-        guard vr, !wideOn, !wideEye.dead, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { return }
+        guard vr, !wideOn else { return }
+        guard !wideEye.dead, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { if !isDemo { say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) }; return }
         if carrying != nil { drop() }
         // ถอดหน้าต่างออกจากหมุดของ ARKit ให้หมดก่อนพัก แล้วค่อยปักใหม่ที่เดิม
         Trace.mark("กว้าง: ถอดหน้าต่าง \(panels.count)")
@@ -521,7 +522,7 @@ import Combine
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); for (p, m) in hung { pin(p, m) }
         Trace.mark("กว้าง: ปักหน้าต่างใหม่แล้ว"); beat.start(lag: prefs.beat); tuneVR()
         wire(); view.renderCallbacks.postProcess = stereo.renderer.callback()
-        wideEye.start()
+        wideEye.start(after: 0.6)
     }
     /// ภาพกว้างขึ้นสองเท่า ตัวหนังสือจึงต้องการจุดภาพมากขึ้น ถ้าเครื่องร้อนค่อยลด
     private var wideScale: CGFloat { min([3, 2.4, 1.9][heat], UIScreen.main.nativeScale) }
@@ -540,10 +541,11 @@ import Combine
     private func closeWide() {
         guard wideOn else { return }
         if beat.now.sure > 3 { prefs.beat = beat.now.lag }
-        wideOn = false; wideEye.listen(nil); wideEye.stop(); stereo.renderer.setRoom(nil); wideRoot?.removeFromParent(); wideRoot = nil
+        wideOn = false; wideEye.listen(nil); stereo.renderer.setRoom(nil); wideRoot?.removeFromParent(); wideRoot = nil
         move(to: nil)
         view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale); frameTime = 0
-        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR(); if vr { view.renderCallbacks.postProcess = stereo.renderer.callback() }; restartRoom()
+        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR(); if vr { view.renderCallbacks.postProcess = stereo.renderer.callback() }
+        wideEye.stop { [weak self] in Task { @MainActor in guard let self, !self.wideOn else { return }; self.restartRoom() } } // รอให้กล้องปิดสนิทก่อน ARKit ถึงจะเปิดกล้องของมันได้
     }
     /// ท่าหัวของเฟรมนี้จากเซนเซอร์
     private func poseWide() {
@@ -554,10 +556,10 @@ import Combine
     private func feedWide() {
         let now = CACurrentMediaTime()
         guard let s = wideEye.take(after: frameTime) else {
-            // เปิดกล้องไม่ติดหรือค้าง: ลองเปิดใหม่หนึ่งครั้ง ถ้ายังไม่ได้ใช้กล้องเดิม จะได้ไม่มืดอยู่ในแว่น
+            // กล้องที่เคยได้ภาพแล้วเงียบไป: เปิดใหม่หนึ่งครั้ง ถ้ายังไม่ได้ใช้กล้องเดิม จะได้ไม่มืดอยู่ในแว่น (ตอนเปิดครั้งแรก WideEye ลองซ้ำให้เอง)
             let quiet = now - max(wideSince, wideAt)
-            if quiet > 2.5, !wideAgain { wideAgain = true; wideEye.again() }
-            if quiet > 5.5 { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
+            if wideAt > 0, quiet > 2.5, !wideAgain { wideAgain = true; Trace.mark("กว้าง: ภาพหยุด เปิดใหม่"); wideEye.start(after: 0) }
+            if quiet > 9 || wideEye.dead { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
             return
         }
         frameTime = s.time; wideAt = now; wideAgain = false; if !wideFine, now - wideSince > 6 { wideFine = true; Trace.mark("กว้าง: ใช้ได้") }
@@ -580,7 +582,9 @@ import Combine
     private var eyesight: String {
         let screen = "จอ \(((min(stereo.quality, UIScreen.main.nativeScale) * 10).rounded()) / 10) เท่า \(Int(fps.rounded()))/วิ"
         guard vr else { return "ยังไม่ได้เข้าแว่น · " + screen }
-        guard wideOn else { return "กล้องปกติของ ARKit · " + screen + (stereo.renderer.spin.trust > 0.5 ? " · หมุนตามหัวแล้ว" : "") }
+        let note = wideEye.note, stuck = note.isEmpty ? "" : " · อัลตร้าไวด์: " + note.prefix(70)
+        guard wideOn else { return "กล้องปกติของ ARKit · " + screen + (stereo.renderer.spin.trust > 0.5 ? " · หมุนตามหัวแล้ว" : "") + stuck }
+        if wideEye.rate == 0 { return "กำลังเปิดกล้องอัลตร้าไวด์ · " + screen + stuck }
         let b = beat.now, wide = Int((atan(wideTan * Float(prefs.look.span)) * 360 / .pi).rounded()), ms = Int((late * 1000).rounded())
         return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)° · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
     }
