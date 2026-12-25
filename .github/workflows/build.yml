@@ -1,0 +1,93 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: "!contains(github.event.head_commit.message, '[only]')" # [only] = ทดสอบในตัวจำลองอย่างเดียว ประหยัดนาที
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | grep -i iphone | head -20
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
+            2>&1 | tee device.log | grep -E "error:|BUILD|fatal" | sort -u || (tail -60 device.log; exit 1)
+      - name: Package IPA
+        run: |
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/ARGlasses.app Payload/
+          zip -qry ARGlasses.ipa Payload && ls -la ARGlasses.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: ARGlasses-ipa, path: ARGlasses.ipa }
+      - name: Publish as the latest release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete latest --cleanup-tag -y 2>/dev/null || true
+          gh release create latest ARGlasses.ipa --target "$GITHUB_SHA" --title "แว่น AR (ล่าสุด)" --notes "ยังไม่ได้เซ็น ต้องลงผ่าน Sideloadly หรือ AltStore ดูวิธีใน README"
+      - name: Save IPA to the ipa branch
+        run: |
+          mkdir out && cp ARGlasses.ipa out/ && cd out && git init -qb ipa
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "IPA จาก ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ipa
+
+  # ถ่ายภาพหน้าจอในตัวจำลอง ทำเฉพาะเมื่อข้อความ commit มีคำว่า [shots]
+  shots:
+    if: contains(github.event.head_commit.message, '[shots]')
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for Simulator
+        run: |
+          set -o pipefail
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee sim.log | grep -E "error:|BUILD|fatal" | sort -u || (tail -60 sim.log; exit 1)
+      - name: Screenshots
+        run: |
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b; sleep 12 # เครื่องเพิ่งเปิด แอปแรกจะขึ้นช้า
+          xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/ARGlasses.app
+          mkdir -p shots
+          for d in $(cat .github/shots.txt); do
+            SIMCTL_CHILD_DEMO=$d xcrun simctl launch --terminate-running-process --console-pty "$DEV" com.tonnamlevelup.arglasses2 > shots/$d.log 2>&1 &
+            case $d in
+              play|brain|monkey) for i in $(seq 1 45); do grep -q "PLAY\|DONE\|MONKEY" shots/$d.log 2>/dev/null && break; sleep 2; done; sleep 2;;
+              vr*|web*|keys*|splash) sleep 16;;
+              *) sleep 9;;
+            esac
+            xcrun simctl io "$DEV" screenshot shots/$d.png || true
+            xcrun simctl spawn "$DEV" launchctl list | grep -c arglasses >/dev/null || echo "$d" >> shots/crashed.txt
+          done
+          xcrun simctl terminate "$DEV" com.tonnamlevelup.arglasses2 || true
+          sleep 8
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ARGlasses* 2>/dev/null | head -2); do cp "$f" shots/crash-$(basename "$f").txt; done
+          xcrun simctl spawn "$DEV" log show --last 6m --style compact --predicate 'process == "ARGlasses"' 2>/dev/null | grep -iE "STEREO|fatal|assert|fail|crash|validation|exception" | cut -c1-400 | tail -60 > shots/syslog.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
+      - name: Save screenshots to the shots branch
+        if: always()
+        run: |
+          cd shots && for f in *.png; do sips -Z 1500 "$f" >/dev/null; done; git init -qb shots
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "ภาพจาก ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots
