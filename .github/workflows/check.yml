@@ -24,7 +24,7 @@ jobs:
           DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}"); echo "DEV=$DEV" >> $GITHUB_ENV; xcrun simctl boot "$DEV"
           mkdir -p out; xcrun simctl bootstatus "$DEV" -b; date; sleep 15
           xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/ARGlasses.app
-          for d in $([ ${{ matrix.v }} = new ] && echo "menu vrset0 vrset2 vrwide vrfit1" || echo "menu"); do
+          for d in $([ ${{ matrix.v }} = new ] && echo "menu vrwide vrset0 vrset1 vrset2 vrfit1 vrmenu" || echo "menu"); do
             SIMCTL_CHILD_DEMO=$d xcrun simctl launch --terminate-running-process --console-pty "$DEV" com.tonnamlevelup.arglasses2 > out/$d.log 2>&1 &
             sleep 22; xcrun simctl io "$DEV" screenshot out/$d.png || true
             xcrun simctl spawn "$DEV" launchctl list | grep arglasses >/dev/null || echo "$d" >> out/crashed.txt

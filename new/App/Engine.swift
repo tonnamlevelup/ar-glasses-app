@@ -19,10 +19,13 @@ import Combine
     @Published var ready = false
     @Published private(set) var vr = false
 
-    let view = ARView(frame: .zero)
+    /// ปกติใช้ room ซึ่งภาพมาจาก ARKit ตอนใช้กล้องอัลตร้าไวด์จะย้ายไป flat ซึ่งสร้างมาแบบไม่มี ARKit ตั้งแต่แรก
+    private let room = ARView(frame: .zero)
+    private var flat: ARView?
+    var view: ARView { flat ?? room }
     let glove = GloveView(frame: .zero)
     let stereo = StereoView(frame: .zero)
-    private(set) lazy var stage = Stage(ar: view, stereo: stereo)
+    private(set) lazy var stage = Stage(ar: room, stereo: stereo)
     private let kit = Kit.shared, prefs = Prefs.shared
     /// ตัวจับมือ AI (หลัก) กับตัวของ Apple (สำรอง ใช้ตอนตัวหลักยังไม่พร้อมหรือค้าง)
     private let brain = HandBrain(), finder = HandFinder(), hands = [HandLogic(), HandLogic()], palm = PalmMenu(), launcher = Launcher()
@@ -65,12 +68,10 @@ import Combine
 
     // MARK: เริ่มระบบ
     private func setup() {
-        view.environment.lighting.intensityExponent = 0.6
-        view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale) // ภาพสูงกว่าจอ จึงลดความละเอียดลงนิดหนึ่งให้ลื่น
+        dress(room); view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale) // ภาพสูงกว่าจอ จึงลดความละเอียดลงนิดหนึ่งให้ลื่น
         stereo.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(vrTap)))
         #if !targetEnvironment(simulator)
         view.automaticallyConfigureSession = false
-        view.renderOptions = [.disableMotionBlur, .disableCameraGrain, .disableDepthOfField, .disableHDR, .disableGroundingShadows, .disableFaceMesh, .disableAREnvironmentLighting]
         view.session.delegate = self
         #endif
         glove.frame = view.bounds; glove.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(glove)
@@ -103,9 +104,24 @@ import Combine
         let c = NotificationCenter.default
         c.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.slim() } }
         c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.prefs.brainTries = 0 } } // ผู้ใช้ออกจากแอปเอง ไม่ใช่แอปดับ
-        c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.pause() } }
-        c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
+        c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in Trace.rest(); Task { @MainActor in self?.pause() } }
+        c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("เปิดอยู่"); Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
+        if Trace.wideFell { prefs.look.wide = false } // รอบก่อนล้มเพราะกล้องนี้ รอบนี้ใช้กล้องปกติก่อน จะได้ไม่ล้มซ้ำ
         run(reset: false); wakeBrain()
+    }
+    private func dress(_ v: ARView) {
+        v.environment.lighting.intensityExponent = 0.6
+        #if !targetEnvironment(simulator)
+        v.renderOptions = [.disableMotionBlur, .disableCameraGrain, .disableDepthOfField, .disableHDR, .disableGroundingShadows, .disableFaceMesh, .disableAREnvironmentLighting]
+        #endif
+    }
+    /// ย้ายของทุกชิ้นในห้องไปวาดในภาพอีกชุด (nil = กลับไปชุดของ ARKit)
+    private func move(to v: ARView?) {
+        let old = view, all = Array(old.scene.anchors); old.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil
+        flat = v; let new = view
+        for a in all { old.scene.removeAnchor(a); new.scene.addAnchor(a) }
+        glove.frame = new.bounds; new.addSubview(glove); stage.show(new)
+        sub = new.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in self?.update(Float(e.deltaTime)) }
     }
     func run(reset: Bool) {
         guard !wideOn else { return } // กล้องอัลตร้าไวด์ใช้อยู่ ARKit ต้องพัก
@@ -438,12 +454,13 @@ import Combine
     func setVR(_ on: Bool) {
         guard on != vr else { return }
         guard !on || stereo.renderer.usable else { say("เครื่องนี้เปิดโหมด VR ไม่ได้"); return }
-        vr = on; hudHidden = on; vrSince = CACurrentMediaTime(); lookDown = 0; dwellAmount = 0; fit = nil; lean = 0; backNow = 1
+        Trace.mark(on ? "เข้าโหมดแว่น" : "ออกจากโหมดแว่น"); vr = on; hudHidden = on; vrSince = CACurrentMediaTime(); lookDown = 0; dwellAmount = 0; fit = nil; lean = 0; backNow = 1
         rescale(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
-        stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if on, prefs.look.wide { openWide() } else if !on { closeWide() }
+        stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if !on { later { $0.closeWide() } }
         if on {
             view.renderCallbacks.postProcess = stereo.renderer.callback()
-            say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
+            if prefs.look.wide { later { $0.openWide() } }
+            Trace.mark("ในแว่นแล้ว"); say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
         } else { view.renderCallbacks.postProcess = nil; dwellDot.isEnabled = false; say("กลับโหมดปกติแล้ว", 3) }
         redraw(.vr); redraw(.settings)
     }
@@ -481,23 +498,29 @@ import Combine
 
     // MARK: กล้องอัลตร้าไวด์
     private let wideEye = WideEye(), beat = Beat()
-    private var wideOn = false, wideAgain = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
+    private var wideOn = false, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
     /// พัก ARKit แล้วใช้กล้องอัลตร้าไวด์แทน หน้าต่างอยู่ที่เดิมในห้อง แต่จะรู้แค่ทิศที่หัน ไม่รู้ว่าเดิน
     private func openWide() {
-        guard !wideOn, WideEye.device != nil, stereo.renderer.usableWide else { return }
+        guard vr, !wideOn, !wideEye.dead, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { return }
         if carrying != nil { drop() }
-        let hung = panels.filter { $0.anchor != nil }.map { ($0, $0.root.transformMatrix(relativeTo: nil)) } // จำตำแหน่งก่อน เพราะหมุดของ ARKit จะใช้ไม่ได้
-        wideOn = true; wideAgain = false; wideSince = CACurrentMediaTime(); wideAt = 0; lostAt = 0; frameTime = 0
+        // ถอดหน้าต่างออกจากหมุดของ ARKit ให้หมดก่อนพัก แล้วค่อยปักใหม่ที่เดิม
+        Trace.mark("กว้าง: ถอดหน้าต่าง \(panels.count)")
+        let hung = panels.filter { $0.anchor != nil }.map { ($0, $0.root.transformMatrix(relativeTo: nil)) }; for (p, _) in hung { p.remove(from: view) }
+        wideOn = true; wideAgain = false; wideFine = false; wideSince = CACurrentMediaTime(); wideAt = 0; lostAt = 0; frameTime = 0
         pivot = eye - simd_quatf(angle: -heading, axis: V3(0, 1, 0)).act(Neck.reach); stereo.renderer.neck.face(heading)
-        #if !targetEnvironment(simulator)
-        view.session.pause(); view.cameraMode = .nonAR
+        #if targetEnvironment(simulator)
+        room.scene.anchors.filter { $0.name == "cam" }.forEach { room.scene.removeAnchor($0) }; let v = ARView(frame: room.frame)
+        #else
+        Trace.mark("กว้าง: พัก ARKit"); room.session.pause()
+        Trace.mark("กว้าง: สร้างภาพชุดใหม่"); let v = ARView(frame: room.frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
         #endif
+        dress(v); Trace.mark("กว้าง: ย้ายของ"); move(to: v); Trace.mark("กว้าง: ย้ายแล้ว")
         view.contentScaleFactor = wideScale
         let c = wideCam ?? PerspectiveCamera(); c.camera.near = 0.02; c.camera.far = 900; c.camera.fieldOfViewInDegrees = 2 * atan(wideTan * 0.75) * 180 / .pi; wideCam = c
         c.setPosition(eye, relativeTo: nil); let a = AnchorEntity(world: .zero); a.addChild(c); view.scene.addAnchor(a); wideRoot = a
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); for (p, m) in hung { pin(p, m) }
-        beat.start(lag: prefs.beat); tuneVR()
-        wire()
+        Trace.mark("กว้าง: ปักหน้าต่างใหม่แล้ว"); beat.start(lag: prefs.beat); tuneVR()
+        wire(); view.renderCallbacks.postProcess = stereo.renderer.callback()
         wideEye.start()
     }
     /// ภาพกว้างขึ้นสองเท่า ตัวหนังสือจึงต้องการจุดภาพมากขึ้น ถ้าเครื่องร้อนค่อยลด
@@ -518,11 +541,9 @@ import Combine
         guard wideOn else { return }
         if beat.now.sure > 3 { prefs.beat = beat.now.lag }
         wideOn = false; wideEye.listen(nil); wideEye.stop(); stereo.renderer.setRoom(nil); wideRoot?.removeFromParent(); wideRoot = nil
-        #if !targetEnvironment(simulator)
-        view.cameraMode = .ar
-        #endif
+        move(to: nil)
         view.contentScaleFactor = min(2.5, UIScreen.main.nativeScale); frameTime = 0
-        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR(); restartRoom()
+        setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR(); if vr { view.renderCallbacks.postProcess = stereo.renderer.callback() }; restartRoom()
     }
     /// ท่าหัวของเฟรมนี้จากเซนเซอร์
     private func poseWide() {
@@ -536,10 +557,10 @@ import Combine
             // เปิดกล้องไม่ติดหรือค้าง: ลองเปิดใหม่หนึ่งครั้ง ถ้ายังไม่ได้ใช้กล้องเดิม จะได้ไม่มืดอยู่ในแว่น
             let quiet = now - max(wideSince, wideAt)
             if quiet > 2.5, !wideAgain { wideAgain = true; wideEye.again() }
-            if quiet > 5.5 { closeWide(); say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) }
+            if quiet > 5.5 { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
             return
         }
-        frameTime = s.time; wideAt = now; wideAgain = false
+        frameTime = s.time; wideAt = now; wideAgain = false; if !wideFine, now - wideSince > 6 { wideFine = true; Trace.mark("กว้าง: ใช้ได้") }
         let w = Float(CVPixelBufferGetWidth(s.pixel)), h = Float(CVPixelBufferGetHeight(s.pixel)), t = w / 2 / s.lens.fx
         if abs(t - wideTan) > 0.002 { wideTan = t; wideCam?.camera.fieldOfViewInDegrees = 2 * atan(h / 2 / s.lens.fy) * 180 / .pi }
         if !ready { ready = true; readyAt = now }
@@ -564,7 +585,9 @@ import Combine
         return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)° · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
     }
 
-    private func swapEye() { prefs.look.wide ? openWide() : closeWide() }
+    private func swapEye() { later { $0.prefs.look.wide ? $0.openWide() : $0.closeWide() } }
+    /// ทำหลังจบเฟรมนี้ จะได้ไม่สลับชุดภาพกลางการอัปเดตของ RealityKit
+    private func later(_ f: @escaping @MainActor (Engine) -> Void) { DispatchQueue.main.async { [weak self] in if let self { f(self) } } }
     private var vrTab = 0
     private func rescale(_ k: Float) { guard k.isFinite, abs(k - 1) > 0.001 else { return }; for q in panels where !q.bare && q.kind != .keys { q.scale = min(2.6, max(0.45, q.scale * k)) } }
     /// ปุ่มลบบวกในหน้าตั้งค่าแว่น เห็นผลทันที
@@ -980,7 +1003,7 @@ import Combine
     }
     private func setBackground(_ c: UIColor?) {
         #if targetEnvironment(simulator)
-        view.environment.background = .color(c ?? UIColor(hex: 0x6E6A78))
+        view.environment.background = .color(c ?? (wideOn ? .clear : UIColor(hex: 0x6E6A78)))
         #else
         // ฉากเสมือนบังภาพกล้องไว้หมดอยู่แล้ว เหลือให้เห็นเฉพาะตรงที่ระบบตัดเป็นรูปมือ จึงเห็นมือจริงอยู่ในฉาก
         view.environment.background = wideOn ? .color(c ?? .clear) : .cameraFeed() // กล้องอัลตร้าไวด์วาดอยู่ข้างหลังเอง
@@ -1299,7 +1322,7 @@ import Combine
     func demo(_ name: String) {
         setvbuf(stdout, nil, _IONBF, 0)
         let cam = PerspectiveCamera(); cam.camera.fieldOfViewInDegrees = 50; cam.camera.near = 0.02; cam.camera.far = 900
-        let a = AnchorEntity(world: V3(0, 1.45, 0)); a.addChild(cam); view.scene.addAnchor(a); eye = V3(0, 1.45, 0); fwd = V3(0, 0, -1)
+        let a = AnchorEntity(world: V3(0, 1.45, 0)); a.name = "cam"; a.addChild(cam); view.scene.addAnchor(a); eye = V3(0, 1.45, 0); fwd = V3(0, 0, -1)
         message = ""; hudHidden = !name.hasPrefix("menu")
         Task {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -1315,7 +1338,7 @@ import Combine
             case "vrwide": // ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ
                 view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
                 for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
-                setVR(true); view.environment.background = .color(.clear)
+                demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
                 let img = FakeCamera.picture([FakeCamera.Hand(shape: FakeCamera.sideOpen, at: CGPoint(x: 560, y: 480), size: 150)]), f = Float(FakeCamera.W) / 2 / tan(Float(25) * .pi / 180) * 0.75
                 if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
             #endif

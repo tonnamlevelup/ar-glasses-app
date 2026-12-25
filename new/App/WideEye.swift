@@ -8,20 +8,27 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
     /// lens = ระยะโฟกัสและจุดกลางของเลนส์ (จุดภาพ), hd = สีแบบ BT.709
     struct Shot { let pixel: CVPixelBuffer, time: Double, lens: Lens, hd: Bool }
     private let session = AVCaptureSession(), queue = DispatchQueue(label: "wide.eye", qos: .userInteractive), lock = NSLock()
-    private var built = false, shot: Shot?, fps = 0.0, before = 0.0, onShot: ((Shot) -> Void)?
+    /// ระบบไม่ยอมให้ตั้งกล้องนี้ ไม่ต้องลองอีกจนกว่าจะเปิดแอปใหม่
+    private(set) var dead = false
+    private var built = false, first = true, shot: Shot?, fps = 0.0, before = 0.0, onShot: ((Shot) -> Void)?
     /// เรียกบนเธรดของกล้องทันทีที่ได้ภาพ (nil = เลิกฟัง)
     func listen(_ f: ((Shot) -> Void)?) { lock.lock(); onShot = f; lock.unlock() }
     static var device: AVCaptureDevice? { AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) }
 
     func start() {
         queue.async { [self] in
-            if !built { built = build() }
-            lock.lock(); shot = nil; fps = 0; before = 0; lock.unlock()
-            if built, !session.isRunning { session.startRunning() }
+            guard !dead else { return }
+            let bad = ARCatch {
+                if !built { built = build() }
+                lock.lock(); shot = nil; fps = 0; before = 0; lock.unlock(); Trace.mark("กว้าง: ตั้งกล้องแล้ว \(built)")
+                if built, !session.isRunning { session.startRunning() }
+            }
+            // ระบบไม่ยอมให้ตั้งกล้องแบบนี้: เลิกใช้กล้องนี้จนกว่าจะเปิดแอปใหม่ แล้วแอปจะกลับไปกล้องปกติเอง
+            if let bad { dead = true; Trace.mark("กว้าง: ระบบไม่ยอม " + bad) } else { Trace.mark("กว้าง: สั่งเปิดกล้องแล้ว \(session.isRunning)") }
         }
     }
     /// เปิดใหม่อีกครั้ง ใช้ตอนกล้องเงียบ เช่น ARKit ยังไม่ทันคืนกล้องให้
-    func again() { queue.async { [self] in session.stopRunning(); if !built { built = build() }; if built { session.startRunning() } } }
+    func again() { queue.async { [self] in guard !dead else { return }; session.stopRunning(); if !built { built = build() }; if built { session.startRunning() } } }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() }; lock.lock(); shot = nil; lock.unlock() } }
     /// ภาพล่าสุด ถ้าใหม่กว่าเวลานี้
     func take(after t: Double) -> Shot? { lock.lock(); defer { lock.unlock() }; guard let s = shot, s.time > t else { return nil }; return s }
@@ -29,7 +36,7 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
 
     private func build() -> Bool {
         guard let d = WideEye.device, let input = try? AVCaptureDeviceInput(device: d) else { return false }
-        session.beginConfiguration(); defer { session.commitConfiguration() }
+        Trace.mark("กว้าง: พบกล้อง"); session.beginConfiguration(); defer { session.commitConfiguration() }
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
         if session.canSetSessionPreset(.inputPriority) { session.sessionPreset = .inputPriority } // ใช้รูปแบบภาพที่เลือกเองข้างล่าง
         guard session.canAddInput(input) else { return false }
@@ -42,6 +49,7 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
         session.addOutput(out)
         // ภาพ 4:3 กว้าง 1920 ที่ได้ 60 ภาพ/วิ และมุมกว้างที่สุด
         func top(_ f: AVCaptureDevice.Format) -> Double { f.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 0 }
+        Trace.mark("กว้าง: ต่อสายแล้ว")
         let fits = d.formats.filter { f in
             let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             return s.width == 1920 && s.height == 1440 && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
@@ -50,13 +58,14 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
             let x = min(60, top(a)), y = min(60, top(b)); return x == y ? a.videoFieldOfView < b.videoFieldOfView : x < y
         }
         if let f = best, (try? d.lockForConfiguration()) != nil {
-            d.activeFormat = f
+            Trace.mark("กว้าง: รูปแบบ \(Int(top(f))) ภาพ \(Int(f.videoFieldOfView)) องศา จาก \(fits.count)"); d.activeFormat = f
             let t = CMTime(value: 1, timescale: CMTimeScale(min(60, top(f))))
             d.activeVideoMinFrameDuration = t; d.activeVideoMaxFrameDuration = t
             if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
             if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
             d.unlockForConfiguration()
         }
+        Trace.mark("กว้าง: ตั้งรูปแบบแล้ว")
         if let c = out.connection(with: .video) {
             if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = .off } // กันสั่นจะเลื่อนภาพเอง ทำให้ห้องไม่ตรงกับทิศหัว
             if c.isCameraIntrinsicMatrixDeliverySupported { c.isCameraIntrinsicMatrixDeliveryEnabled = true } // ขอได้เมื่อปิดกันสั่นแล้ว
@@ -74,6 +83,7 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
         }
         let matrix = CVBufferCopyAttachment(p, kCVImageBufferYCbCrMatrixKey, nil) as? String
         let s = Shot(pixel: p, time: t, lens: lens, hd: matrix == (kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String))
+        if first { first = false; Trace.mark("กว้าง: ได้ภาพแรก \(Int(w))x\(Int(h)) fx \(Int(lens.fx))") }
         lock.lock(); shot = s; if before > 0, t > before { fps += (1 / (t - before) - fps) * 0.08 }; before = t; let tell = onShot; lock.unlock()
         tell?(s)
     }
