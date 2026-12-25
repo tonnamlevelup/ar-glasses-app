@@ -5,6 +5,7 @@ import WebKit
 
 @main
 struct ARGlassesApp: App {
+    init() { Trace.start() }
     var body: some SwiftUI.Scene { WindowGroup { RootView().preferredColorScheme(.dark).persistentSystemOverlays(.hidden).statusBarHidden() } }
 }
 
@@ -36,6 +37,7 @@ struct RootView: View {
     @State private var item: PhotosPickerItem?
     @State private var text = ""
     @State private var address = ""
+    @State private var fell = Trace.past != nil
 
     var body: some View {
         ZStack {
@@ -67,6 +69,10 @@ struct RootView: View {
                 else { engine.say("เปิดไฟล์นี้ไม่ได้ ลองเลือกไฟล์อื่น") }
             }
         }
+        .alert("รอบก่อนแอปปิดเอง", isPresented: $fell) {
+            Button("คัดลอกรายงาน") { UIPasteboard.general.string = Trace.past }
+            Button("ปิด", role: .cancel) {}
+        } message: { Text(Trace.wideFell ? "ล้มตอนเปิดกล้องอัลตร้าไวด์ รอบนี้โหมดแว่นจะใช้กล้องปกติให้ก่อน กดคัดลอกรายงานแล้ววางส่งให้คนทำแอปได้เลย" : "กดคัดลอกรายงานแล้ววางส่งให้คนทำแอปได้เลย") }
         .alert("ไปที่เว็บ", isPresented: $engine.wantAddress) {
             TextField("ค้นหา หรือพิมพ์ชื่อเว็บ", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("ไป") { engine.web?.go(address); address = "" }

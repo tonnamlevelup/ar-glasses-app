@@ -33,6 +33,7 @@ final class StereoRenderer: @unchecked Sendable {
     private var params = Params()
     private var hands: [MTLTexture] = [], handIndex = 0, blank: MTLTexture?, masks: [MTLTexture] = [], maskIndex = 0, handTime: Double?
     private(set) var frames = 0
+    private var drewWide = false
     /// ไจโรกับเวลาที่ถ่ายภาพที่กำลังจะวาด ใช้หมุนภาพตามหัวก่อนขึ้นจอ
     let spin = Spin()
     private var taken: Double?
@@ -142,7 +143,8 @@ final class StereoRenderer: @unchecked Sendable {
             b.endEncoding()
         }
         lock.lock(); var p = params; var list = planes; let floor = ground; let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], shot = taken, back = room, seen = handTime, turning = look.turn, behind = self.late; lock.unlock()
-        if frames == 0 { NSLog("STEREO %@", StereoRenderer.describe(x)) }
+        if frames == 0 { NSLog("STEREO %@", StereoRenderer.describe(x)); Trace.mark("วาดสองตาครั้งแรก " + StereoRenderer.describe(x)) }
+        if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดครั้งแรก " + StereoRenderer.describe(x)) }
         let wide = p.test == 0 && pipeWide != nil ? back : nil // หน้าปรับแว่นเป็นลายเส้นล้วน ไม่ต้องใช้ภาพกล้อง
         guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = x.commandBuffer.makeComputeCommandEncoder() else { return }
         let m = x.projection
@@ -203,11 +205,14 @@ final class StereoView: UIView {
 /// กล่องที่ให้ ARView สูงเท่าภาพกล้อง 4:3 เสมอ ส่วนที่เกินจอถูกตัด
 /// ข้อดี: เห็นมือได้กว้างกว่าจอ และโหมด VR ได้ภาพเต็มความสูงโดยไม่ต้องปรับขนาดกลางคัน
 final class Stage: UIView {
-    let ar: ARView, stereo: StereoView
+    private(set) var ar: ARView
+    let stereo: StereoView
     /// จุดเล็งสำรอง ใช้ตอนวางเว็บจริงทับภาพ AR
     let dot: UIView = { let v = UIView(frame: CGRect(x: 0, y: 0, width: 16, height: 16)); v.layer.cornerRadius = 8; v.layer.borderWidth = 3; v.layer.borderColor = UIColor.white.cgColor; v.layer.shadowOpacity = 0.8; v.layer.shadowRadius = 2; v.layer.shadowOffset = .zero; v.isUserInteractionEnabled = false; v.isHidden = true; return v }()
     init(ar: ARView, stereo: StereoView) { self.ar = ar; self.stereo = stereo; super.init(frame: .zero); clipsToBounds = true; backgroundColor = .black; addSubview(ar); addSubview(stereo); addSubview(dot); stereo.isHidden = true }
     required init?(coder: NSCoder) { nil }
+    /// เปลี่ยนชุดภาพที่อยู่ล่างสุด
+    func show(_ v: ARView) { guard v !== ar else { return }; v.frame = ar.frame; ar.removeFromSuperview(); ar = v; insertSubview(v, at: 0); setNeedsLayout() }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > bounds.height, bounds.height > 10 else { return } // รอให้จอเป็นแนวนอนก่อน
