@@ -21,7 +21,7 @@ import Combine
 
     /// ปกติใช้ room ซึ่งภาพมาจาก ARKit ตอนใช้กล้องอัลตร้าไวด์จะย้ายไป flat ซึ่งสร้างมาแบบไม่มี ARKit ตั้งแต่แรก
     private let room = ARView(frame: .zero)
-    private var flat: ARView?
+    private var flat: ARView?, spare: ARView?
     var view: ARView { flat ?? room }
     let glove = GloveView(frame: .zero)
     let stereo = StereoView(frame: .zero)
@@ -498,7 +498,7 @@ import Combine
 
     // MARK: กล้องอัลตร้าไวด์
     private let wideEye = WideEye(), beat = Beat()
-    private var wideOn = false, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
+    private var wideOn = false, waitTold = 0.0, wideAgain = false, wideFine = false, demoWide = false, wideSince = 0.0, wideAt = 0.0, wideTan: Float = 1.33, wideSide = V3(1, 0, 0), pivot = V3(0, 1.4, 0), wideRoot: AnchorEntity?, wideCam: PerspectiveCamera?
     /// พัก ARKit แล้วใช้กล้องอัลตร้าไวด์แทน หน้าต่างอยู่ที่เดิมในห้อง แต่จะรู้แค่ทิศที่หัน ไม่รู้ว่าเดิน
     private func openWide() {
         guard vr, !wideOn else { return }
@@ -510,12 +510,12 @@ import Combine
         wideOn = true; wideAgain = false; wideFine = false; wideSince = CACurrentMediaTime(); wideAt = 0; lostAt = 0; frameTime = 0
         pivot = eye - simd_quatf(angle: -heading, axis: V3(0, 1, 0)).act(Neck.reach); stereo.renderer.neck.face(heading)
         #if targetEnvironment(simulator)
-        room.scene.anchors.filter { $0.name == "cam" }.forEach { room.scene.removeAnchor($0) }; let v = ARView(frame: room.frame)
+        room.scene.anchors.filter { $0.name == "cam" }.forEach { room.scene.removeAnchor($0) }; let v = spare ?? ARView(frame: room.frame)
         #else
         Trace.mark("กว้าง: พัก ARKit"); room.session.pause()
-        Trace.mark("กว้าง: สร้างภาพชุดใหม่"); let v = ARView(frame: room.frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
+        Trace.mark("กว้าง: สร้างภาพชุดใหม่"); let v = spare ?? ARView(frame: room.frame, cameraMode: .nonAR, automaticallyConfigureSession: false)
         #endif
-        dress(v); Trace.mark("กว้าง: ย้ายของ"); move(to: v); Trace.mark("กว้าง: ย้ายแล้ว")
+        if spare == nil { spare = v; dress(v) }; Trace.mark("กว้าง: ย้ายของ"); move(to: v); Trace.mark("กว้าง: ย้ายแล้ว")
         view.contentScaleFactor = wideScale
         let c = wideCam ?? PerspectiveCamera(); c.camera.near = 0.02; c.camera.far = 900; c.camera.fieldOfViewInDegrees = 2 * atan(wideTan * 0.75) * 180 / .pi; wideCam = c
         c.setPosition(eye, relativeTo: nil); let a = AnchorEntity(world: .zero); a.addChild(c); view.scene.addAnchor(a); wideRoot = a
@@ -559,7 +559,8 @@ import Combine
             // กล้องที่เคยได้ภาพแล้วเงียบไป: เปิดใหม่หนึ่งครั้ง ถ้ายังไม่ได้ใช้กล้องเดิม จะได้ไม่มืดอยู่ในแว่น (ตอนเปิดครั้งแรก WideEye ลองซ้ำให้เอง)
             let quiet = now - max(wideSince, wideAt)
             if wideAt > 0, quiet > 2.5, !wideAgain { wideAgain = true; Trace.mark("กว้าง: ภาพหยุด เปิดใหม่"); wideEye.start(after: 0) }
-            if quiet > 9 || wideEye.dead { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
+            if quiet > 2.5, now > waitTold { waitTold = now + 4; say("กำลังเปิดกล้อง รอสักครู่", 4) }
+            if quiet > 11 || wideEye.dead { wideSince = now + 60; Trace.mark("กว้าง: ไม่มีภาพ กลับไปกล้องปกติ"); later { $0.closeWide(); $0.say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
             return
         }
         frameTime = s.time; wideAt = now; wideAgain = false; if !wideFine, now - wideSince > 6 { wideFine = true; Trace.mark("กว้าง: ใช้ได้") }
