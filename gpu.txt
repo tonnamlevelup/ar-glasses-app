@@ -1,0 +1,2 @@
+      Chipset Model: Apple Paravirtualized Graphics Device
+      Metal Support: Metal 2

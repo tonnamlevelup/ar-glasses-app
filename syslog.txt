@@ -1,0 +1,22 @@
+2026-12-25 16:17:43.213 Df ARGlasses[13985:be4f] [com.apple.securityd:SecWarning] SecTaskLoadEntitlements failed error=22 cs_flags=200, pid=13985 task=ARGlasses[13985]/0#-1 LF=22
+2026-12-25 16:17:43.221 Df ARGlasses[13985:becd] [com.apple.UIKit:BackgroundTask] Creating new assertion because there is no existing background assertion.
+2026-12-25 16:17:43.221 Df ARGlasses[13985:becd] [com.apple.UIKit:BackgroundTask] Creating new background assertion
+2026-12-25 16:17:43.221 Df ARGlasses[13985:becd] [com.apple.UIKit:BackgroundTask] Created new background assertion <BKSProcessAssertion: 0x60000210e350>
+2026-12-25 16:17:43.236 Df ARGlasses[13985:becd] [com.apple.UIKit:BackgroundTask] Incrementing reference count for background assertion <BKSProcessAssertion: 0x60000210e350>
+2026-12-25 16:17:43.257 Df ARGlasses[13985:be4f] [com.apple.runningboard:general] Added observer for process assertions expiration warning: <_RBSExpirationWarningClient: 0x600000214d00>
+2026-12-25 16:17:43.384 Df ARGlasses[13985:be4f] [com.apple.UIKit:BackgroundTask] Reusing background assertion <BKSProcessAssertion: 0x60000210e350>
+2026-12-25 16:17:43.384 Df ARGlasses[13985:be4f] [com.apple.UIKit:BackgroundTask] Incrementing reference count for background assertion <BKSProcessAssertion: 0x60000210e350>
+2026-12-25 16:17:43.608 Df ARGlasses[13985:be4f] [com.apple.xpc:connection] [0x106909f90] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
+2026-12-25 16:17:43.609 Df ARGlasses[13985:be4f] [com.apple.xpc:connection] [0x106a0f750] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
+2026-12-25 16:17:43.610 Df ARGlasses[13985:be4f] [com.apple.xpc:connection] [0x106712e80] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
+2026-12-25 16:18:08.611 Df ARGlasses[15237:c9f2] [com.apple.securityd:SecWarning] SecTaskLoadEntitlements failed error=22 cs_flags=200, pid=15237 task=ARGlasses[15237]/0#-1 LF=22
+2026-12-25 16:18:08.626 Df ARGlasses[15237:ca18] [com.apple.UIKit:BackgroundTask] Creating new assertion because there is no existing background assertion.
+2026-12-25 16:18:08.626 Df ARGlasses[15237:ca18] [com.apple.UIKit:BackgroundTask] Creating new background assertion
+2026-12-25 16:18:08.627 Df ARGlasses[15237:ca18] [com.apple.UIKit:BackgroundTask] Created new background assertion <BKSProcessAssertion: 0x60000210ac60>
+2026-12-25 16:18:08.630 Df ARGlasses[15237:ca18] [com.apple.UIKit:BackgroundTask] Incrementing reference count for background assertion <BKSProcessAssertion: 0x60000210ac60>
+2026-12-25 16:18:08.665 Df ARGlasses[15237:c9f2] [com.apple.runningboard:general] Added observer for process assertions expiration warning: <_RBSExpirationWarningClient: 0x60000020e940>
+2026-12-25 16:18:08.699 Df ARGlasses[15237:c9f2] [com.apple.UIKit:BackgroundTask] Reusing background assertion <BKSProcessAssertion: 0x60000210ac60>
+2026-12-25 16:18:08.699 Df ARGlasses[15237:c9f2] [com.apple.UIKit:BackgroundTask] Incrementing reference count for background assertion <BKSProcessAssertion: 0x60000210ac60>
+2026-12-25 16:18:08.817 Df ARGlasses[15237:c9f2] [com.apple.xpc:connection] [0x108c13620] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
+2026-12-25 16:18:08.818 Df ARGlasses[15237:c9f2] [com.apple.xpc:connection] [0x10870a1a0] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
+2026-12-25 16:18:08.819 Df ARGlasses[15237:c9f2] [com.apple.xpc:connection] [0x108c16ac0] activating connection: mach=true listener=false peer=false name=com.apple.metal.simulator
