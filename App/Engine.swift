@@ -439,7 +439,7 @@ import Combine
         guard on != vr else { return }
         guard !on || stereo.renderer.usable else { say("เครื่องนี้เปิดโหมด VR ไม่ได้"); return }
         vr = on; hudHidden = on; vrSince = CACurrentMediaTime(); lookDown = 0; dwellAmount = 0; fit = nil; lean = 0; backNow = 1
-        resize(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
+        rescale(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
         stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if on, prefs.look.wide { openWide() } else if !on { closeWide() }
         if on {
             view.renderCallbacks.postProcess = stereo.renderer.callback()
@@ -566,11 +566,11 @@ import Combine
 
     private func swapEye() { prefs.look.wide ? openWide() : closeWide() }
     private var vrTab = 0
-    private func resize(_ k: Float) { guard k.isFinite, abs(k - 1) > 0.001 else { return }; for q in panels where !q.bare && q.kind != .keys { q.scale = min(2.6, max(0.45, q.scale * k)) } }
+    private func rescale(_ k: Float) { guard k.isFinite, abs(k - 1) > 0.001 else { return }; for q in panels where !q.bare && q.kind != .keys { q.scale = min(2.6, max(0.45, q.scale * k)) } }
     /// ปุ่มลบบวกในหน้าตั้งค่าแว่น เห็นผลทันที
     private func turnKnob(_ id: String, _ p: Panel) {
         var l = prefs.look; let was = l.big; guard l.press(id) else { return }
-        prefs.look = l; if vr { resize(Float(l.big / was)) }
+        prefs.look = l; if vr { rescale(Float(l.big / was)) }
         tuneVR(); p.redraw()
     }
 
@@ -928,7 +928,7 @@ import Combine
         case "vrpage": open(.vr)
         case "vr": toggleVR()
         case "fit": startFit()
-        case "grab": let old = prefs.look; prefs.look = Fit.Look(); if vr { resize(Float(prefs.look.big / old.big)); if old.wide != prefs.look.wide { swapEye() } }; tuneVR(); p.redraw(); say("กลับไปใช้ค่าของ Homido Grab ทุกค่าแล้ว", 3)
+        case "grab": let old = prefs.look; prefs.look = Fit.Look(); if vr { rescale(Float(prefs.look.big / old.big)); if old.wide != prefs.look.wide { swapEye() } }; tuneVR(); p.redraw(); say("กลับไปใช้ค่าของ Homido Grab ทุกค่าแล้ว", 3)
         case "tab0", "tab1", "tab2": vrTab = Int(id.suffix(1)) ?? 0; p.redraw()
         case "wide": prefs.look.wide.toggle(); if vr { swapEye() }; p.redraw()
         case "turn": prefs.look.turn.toggle(); tuneVR(); p.redraw()
