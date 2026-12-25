@@ -4,7 +4,7 @@ permissions: { contents: write }
 concurrency: { group: check, cancel-in-progress: true }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-26], v: [new, old] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15, macos-latest], v: [new] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -13,6 +13,7 @@ jobs:
         working-directory: ${{ matrix.v }}
         run: |
           set -o pipefail
+          xcodebuild -version | grep -q 'Xcode 26' || sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); xcodebuild -version
           which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
           xcodegen generate
           date; xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null; date
