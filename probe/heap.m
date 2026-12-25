@@ -36,6 +36,7 @@ static MTLSizeAndAlign texSize(id self, SEL _cmd, MTLTextureDescriptor *t) {
     MTLSizeAndAlign r = { up(n + n / 3), 65536 }; return r;
 }
 static MTLSizeAndAlign bufSize(id self, SEL _cmd, NSUInteger l, MTLResourceOptions o) { MTLSizeAndAlign r = { up(l), 65536 }; return r; }
+static id heap(id self, SEL _cmd, MTLHeapDescriptor *d) __attribute__((ns_returns_retained)); // ชื่อขึ้นต้นด้วย new ผู้เรียกถือว่าได้ความเป็นเจ้าของ
 static id heap(id self, SEL _cmd, MTLHeapDescriptor *d) { return [[FakeHeap alloc] initWith:self d:d]; }
 static void nothing1(id self, SEL _cmd, id h) {}
 static void nothing2(id self, SEL _cmd, id h, NSUInteger s) {}
