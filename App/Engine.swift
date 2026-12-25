@@ -502,7 +502,7 @@ import Combine
     private func openWide() {
         guard vr, !wideOn else { return }
         func no(_ why: String) { Trace.mark("กว้าง: เปิดไม่ได้ " + why); if !isDemo { say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
-        guard !wideEye.dead, !easelBad, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { no("กล้อง \(!wideEye.dead) ตัววาด \(!easelBad)"); return }
+        guard !wideEye.dead || demoWide, !easelBad, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { no("กล้อง \(!wideEye.dead) ตัววาด \(!easelBad)"); return }
         if easel == nil {
             Trace.mark("กว้าง: สร้างตัววาด")
             guard #available(iOS 18.0, *) else { no("ต้องใช้ iOS 18"); return }

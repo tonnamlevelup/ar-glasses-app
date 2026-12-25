@@ -31,7 +31,7 @@ final class StereoRenderer: @unchecked Sendable {
         b.addCompletedHandler { _ in
             let p = s.contents().assumingMemoryBound(to: UInt8.self); func at(_ x: Double, _ y: Double) -> [UInt8] { let i = (Int(y * Double(h)) * w + Int(x * Double(w))) * 4; return [p[i], p[i + 1], p[i + 2], p[i + 3]] }
             say("ภาพที่ \(k) tan \(g.p.tanHalf) กลาง \(at(0.5, 0.5)) มุม \(at(0.01, 0.01)) ขวาบน \(at(0.7, 0.3)) ซ้ายล่าง \(at(0.3, 0.7))"); if k >= 60 { say("เฉลี่ย \(Int(Double(k - 1) / max(0.001, CACurrentMediaTime() - self.t0))) เฟรม/วิ") }
-            save(s.contents(), w, h, "canvas-\(k).png")
+            save(s.contents(), w, h, (CommandLine.arguments.last ?? "x") + "-\(k).png")
         }
     }
 }
@@ -62,6 +62,16 @@ nonisolated func hook(_ name: String) -> (ARView.PostProcessContext) -> Void {
                 var n = 0; c.begin { _ in n += 1; if n == 90 { c.place([0, 1.5, 0], simd_quatf(angle: 0.3, axis: [0, 1, 0]), half: 1.0) } }
                 for k in 1...6 { later(Double(k) * 2) { say("\(k * 2) วิ ขยับ \(n) วาด \(r.n) live \(c.live) ปัญหา \(c.trouble ?? "ไม่มี")") } }
                 later(13) { c.end(); say("จบ ปัญหา \(c.trouble ?? "ไม่มี")"); exit(c.live ? 0 : 4) }
+            } catch { say("สร้าง Canvas ไม่ได้ \(error)"); exit(5) }
+        case "globe":
+            do {
+                let r = StereoRenderer(), c = try Canvas(r); hold = [r, c]
+                guard let i = NSImage(contentsOfFile: "App/Resources/earth.jpg")?.cgImage(forProposedRect: nil, context: nil, hints: nil), let t = try? TextureResource(image: i, options: .init(semantic: .color, mipmapsMode: .allocateAndGenerateAll)) else { say("เปิดภาพโลกไม่ได้"); exit(6) }
+                func ball(_ x: Float, _ y: Float, _ f: (inout PhysicallyBasedMaterial) -> Void) { var m = PhysicallyBasedMaterial(); m.baseColor = .init(tint: .white, texture: .init(t)); m.roughness = 0.75; m.metallic = 0.0; m.emissiveColor = .init(color: .white, texture: .init(t)); m.emissiveIntensity = 0.12; f(&m); let s = ModelEntity(mesh: .generateSphere(radius: 0.4), materials: [m]); s.position = [x, 1.5 + y, -2]; s.orientation = simd_quatf(angle: -1.75, axis: [0, 1, 0]); c.base.addChild(s) }
+                ball(-1.1, 0.6) { _ in }; ball(0, 0.6) { $0.specular = .init(floatLiteral: 0) }; ball(1.1, 0.6) { $0.emissiveIntensity = 0 }
+                ball(-1.1, -0.6) { $0.roughness = 1 }; ball(1.1, -0.6) { $0.emissiveIntensity = 1; $0.baseColor = .init(tint: .black) }
+                var u = UnlitMaterial(); u.color = .init(tint: .white, texture: .init(t)); let s = ModelEntity(mesh: .generateSphere(radius: 0.4), materials: [u]); s.position = [0, 0.9, -2]; s.orientation = simd_quatf(angle: -1.75, axis: [0, 1, 0]); c.base.addChild(s)
+                c.resize(CGSize(width: 600, height: 450), scale: 2); c.place([0, 1.5, 0], simd_quatf(angle: 0, axis: [0, 1, 0]), half: 1.0); c.begin { _ in }; later(5) { exit(0) }
             } catch { say("สร้าง Canvas ไม่ได้ \(error)"); exit(5) }
         case "nonar":
             let v = ARView(frame: NSRect(x: 0, y: 0, width: 600, height: 450)); hold = [v, window(v)]; v.scene.addAnchor(scene()); say("มี ARView แล้ว")
