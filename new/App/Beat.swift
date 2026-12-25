@@ -6,12 +6,16 @@ import simd
 final class Beat: @unchecked Sendable {
     private struct Strip { let t: Double, cols: [Float], rows: [Float] }
     private var strips: [Strip] = [], pairs: [(a: Double, b: Double, x: Float, y: Float)] = [], last = 0.0
-    private let lock = NSLock()
+    /// lock = ผลที่วัดได้, gate = ข้อมูลดิบที่เธรดของกล้องกำลังใช้ (เธรดหลักสั่งเริ่มใหม่ได้ตลอด ต้องไม่ชนกัน)
+    private let lock = NSLock(), gate = NSLock()
     private var _lag = 0.0, _tan: Float = 0, _r: Float = 0, _sure = 0
     /// ภาพเก่ากว่าเวลาที่แจ้งกี่วินาที, tan ครึ่งมุมกล้องที่วัดได้, ความเข้ากัน 0–1, จำนวนครั้งที่วัดสำเร็จ
     var now: (lag: Double, tan: Float, fit: Float, sure: Int) { lock.lock(); defer { lock.unlock() }; return (_lag, _tan, _r, _sure) }
     /// เริ่มจากค่าที่เคยวัดไว้
-    func start(lag: Double?) { lock.lock(); strips = []; pairs = []; last = 0; _r = 0; _tan = 0; _lag = lag ?? 0; _sure = lag == nil ? 0 : 1; lock.unlock() }
+    func start(lag: Double?) {
+        gate.lock(); strips = []; pairs = []; last = 0; gate.unlock()
+        lock.lock(); _r = 0; _tan = 0; _lag = lag ?? 0; _sure = lag == nil ? 0 : 1; lock.unlock()
+    }
     /// วัดจนนิ่งแล้วพัก ตรวจซ้ำ 3 วินาทีทุก 20 วินาที
     func wants(_ t: Double) -> Bool { let s = now.sure; return s < 8 || t.truncatingRemainder(dividingBy: 20) < 3 }
 
@@ -27,6 +31,7 @@ final class Beat: @unchecked Sendable {
         feed(cols, rows, ratio: Float(height) / Float(width), time: time, flipped: flipped, turn: turn)
     }
     func feed(_ cols: [Float], _ rows: [Float], ratio: Float, time: Double, flipped: Bool, turn: (Double, Double) -> SIMD3<Float>?) {
+        gate.lock(); defer { gate.unlock() }
         let s = Strip(t: time, cols: Beat.even(cols), rows: Beat.even(rows)); strips.append(s); if strips.count > 4 { strips.removeFirst() }
         guard strips.count == 4, let f = strips.first, time - f.t < 0.25, let x = Beat.slide(f.cols, s.cols, 14), let y = Beat.slide(f.rows, s.rows, 14) else { return }
         // หน่วยเป็นสัดส่วนของความกว้างภาพ (ครึ่งกลางของภาพ = 80 ช่อง)

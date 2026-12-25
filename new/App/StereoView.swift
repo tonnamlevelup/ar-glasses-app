@@ -139,9 +139,8 @@ final class StereoRenderer: @unchecked Sendable {
     nonisolated func callback() -> (ARView.PostProcessContext) -> Void { { @Sendable [weak self] x in self?.encode(x) } }
     /// เรียกจากเธรดเรนเดอร์ของ RealityKit
     func encode(_ x: ARView.PostProcessContext) {
-        // โหมดกล้องอัลตร้าไวด์: ภาพของชุดนี้ไม่มีใครเห็น (จอสองตาทับอยู่) ไม่ต้องคัดลอกให้เปลืองแรงเครื่อง
-        lock.lock(); let bare = room != nil; lock.unlock()
-        if !bare, let b = x.commandBuffer.makeBlitCommandEncoder() {
+        // RealityKit ต้องได้ภาพปลายทางครบทุกเฟรม ไม่อย่างนั้นจะทิ้งเฟรมนั้น แม้จะมีจอสองตาทับอยู่
+        if let b = x.commandBuffer.makeBlitCommandEncoder() {
             if x.sourceColorTexture.pixelFormat == x.targetColorTexture.pixelFormat, x.sourceColorTexture.width == x.targetColorTexture.width, x.sourceColorTexture.height == x.targetColorTexture.height { b.copy(from: x.sourceColorTexture, to: x.targetColorTexture) }
             b.endEncoding()
         }

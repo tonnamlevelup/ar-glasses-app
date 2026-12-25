@@ -4,7 +4,7 @@ permissions: { contents: write }
 concurrency: { group: check, cancel-in-progress: true }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15, macos-latest], v: [new] } }
+    strategy: { fail-fast: false, matrix: { os: [xcode-27, macos-26], v: [new] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -13,7 +13,7 @@ jobs:
         working-directory: ${{ matrix.v }}
         run: |
           set -o pipefail
-          xcodebuild -version | grep -q 'Xcode 26' || sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); xcodebuild -version
+          xcodebuild -version | grep -qE 'Xcode 2[67]' || sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); xcodebuild -version
           which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
           xcodegen generate
           date; xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null; date
@@ -21,8 +21,9 @@ jobs:
       - name: Run
         working-directory: ${{ matrix.v }}
         run: |
-          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}"); echo "DEV=$DEV" >> $GITHUB_ENV; xcrun simctl boot "$DEV"
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[678]( Pro)? \(" | head -1 | grep -oE "[0-9A-F-]{36}"); echo "DEV=$DEV" >> $GITHUB_ENV; xcrun simctl boot "$DEV"
           mkdir -p out; xcrun simctl bootstatus "$DEV" -b; date; sleep 15
+          ../lab/run.sh "$DEV" "$PWD/out" || true
           xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/ARGlasses.app
           for d in $([ ${{ matrix.v }} = new ] && echo "menu vrwide vrset0 vrset1 vrset2 vrfit1 vrmenu" || echo "menu"); do
             SIMCTL_CHILD_DEMO=$d xcrun simctl launch --terminate-running-process --console-pty "$DEV" com.tonnamlevelup.arglasses2 > out/$d.log 2>&1 &
