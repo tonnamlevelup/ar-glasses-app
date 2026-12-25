@@ -1,0 +1,464 @@
+  public init(from decoder: any Swift.Decoder) throws
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+public struct ImageBasedLightComponent : RealityFoundation.Component, Swift.Equatable {
+  public enum Source {
+    case none
+    case single(RealityFoundation.EnvironmentResource)
+    case blend(RealityFoundation.EnvironmentResource, RealityFoundation.EnvironmentResource, Swift.Float)
+  }
+  public var source: RealityFoundation.ImageBasedLightComponent.Source
+  public var inheritsRotation: Swift.Bool
+  public var intensityExponent: Swift.Float
+  public init(source: RealityFoundation.ImageBasedLightComponent.Source, intensityExponent: Swift.Float = 0)
+  public static func == (lhs: RealityFoundation.ImageBasedLightComponent, rhs: RealityFoundation.ImageBasedLightComponent) -> Swift.Bool
+}
+
+  public static func == (lhs: RealityFoundation.ImageBasedLightComponent, rhs: RealityFoundation.ImageBasedLightComponent) -> Swift.Bool
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+extension RealityFoundation.ImageBasedLightComponent {
+  @preconcurrency @_Concurrency.MainActor public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.ImageBasedLightComponent
+  @preconcurrency @_Concurrency.MainActor public func __toCore(_ coreComponent: RealityFoundation.__ComponentRef)
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+}
+
+  }
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+public struct ImageBasedLightReceiverComponent : RealityFoundation.Component, Swift.Equatable {
+  public var imageBasedLight: RealityFoundation.Entity
+  public init(imageBasedLight: RealityFoundation.Entity)
+  public static func == (a: RealityFoundation.ImageBasedLightReceiverComponent, b: RealityFoundation.ImageBasedLightReceiverComponent) -> Swift.Bool
+}
+
+  public static func == (a: RealityFoundation.ImageBasedLightReceiverComponent, b: RealityFoundation.ImageBasedLightReceiverComponent) -> Swift.Bool
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+extension RealityFoundation.ImageBasedLightReceiverComponent {
+  public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.ImageBasedLightReceiverComponent
+  public func __toCore(_ coreComponent: RealityFoundation.__ComponentRef)
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+}
+
+@available(macOS, deprecated, introduced: 12.0, renamed: "ImageBasedLightComponent")
+@available(macCatalyst, deprecated, introduced: 15.0, renamed: "ImageBasedLightComponent")
+@available(tvOS, unavailable)
+public struct __ImageBasedLightComponent : RealityFoundation.Component, Swift.Equatable {
+  public var environment: RealityFoundation.EnvironmentResource?
+  public var intensityExponent: Swift.Float
+  public init(environment: RealityFoundation.EnvironmentResource?, intensityExponent: Swift.Float = 0)
+  public static func == (lhs: RealityFoundation.__ImageBasedLightComponent, rhs: RealityFoundation.__ImageBasedLightComponent) -> Swift.Bool
+}
+
+@available(macOS, deprecated, introduced: 12.0, renamed: "ImageBasedLightComponent")
+@available(macCatalyst, deprecated, introduced: 15.0, renamed: "ImageBasedLightComponent")
+@available(tvOS, unavailable)
+extension RealityFoundation.__ImageBasedLightComponent {
+  @preconcurrency @_Concurrency.MainActor public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.__ImageBasedLightComponent
+  @preconcurrency @_Concurrency.MainActor public func __toCore(_ coreComponent: RealityFoundation.__ComponentRef)
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+}
+
+  @_Concurrency.MainActor @preconcurrency convenience public init(cubeFromImage cgImage: CoreGraphics.CGImage, named resourceName: Swift.String? = nil, options: RealityFoundation.TextureResource.CreateOptions) async throws
+}
+@available(visionOS 2.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+extension RealityFoundation.TextureResource.DrawableQueue.Descriptor {
+  public var timeout: Swift.Duration {
+    get
+    set
+  }
+  public init(pixelFormat: Metal.MTLPixelFormat, width: Swift.Int, height: Swift.Int, usage: Metal.MTLTextureUsage, mipmapsMode: RealityFoundation.TextureResource.MipmapsMode, timeout: Swift.Duration)
+}
+
+  @_Concurrency.MainActor @preconcurrency convenience public init(image cgImage: CoreGraphics.CGImage, withName resourceName: Swift.String? = nil, options: RealityFoundation.TextureResource.CreateOptions) async throws
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+public class RealityRenderer {
+  @_Concurrency.MainActor public struct EntityCollection : RealityFoundation.EntityCollection {
+    @_Concurrency.MainActor public var startIndex: Swift.Int {
+      get
+    }
+    @_Concurrency.MainActor public var endIndex: Swift.Int {
+      get
+    }
+    @_Concurrency.MainActor public var count: Swift.Int {
+      get
+    }
+    @_Concurrency.MainActor public subscript(index: Swift.Int) -> RealityFoundation.Entity {
+      get
+    }
+    @_Concurrency.MainActor public func index(after i: Swift.Int) -> Swift.Int
+    @_Concurrency.MainActor public mutating func insert<S>(contentsOf sequence: S, beforeIndex index: Swift.Int) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+    @_Concurrency.MainActor public mutating func append<S>(contentsOf sequence: S) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+    @_Concurrency.MainActor public mutating func remove(_ child: RealityFoundation.Entity)
+    @_Concurrency.MainActor public mutating func remove(at index: Swift.Int)
+    @_Concurrency.MainActor public mutating func removeAll()
+    @_Concurrency.MainActor public mutating func replaceAll<S>(_ children: S) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+    @available(iOS 18.0, tvOS 26.0, visionOS 1.0, macOS 15.0, macCatalyst 18.0, *)
+    public typealias Element = RealityFoundation.Entity
+    @available(iOS 18.0, tvOS 26.0, visionOS 1.0, macOS 15.0, macCatalyst 18.0, *)
+    public typealias Index = Swift.Int
+    @available(iOS 18.0, tvOS 26.0, visionOS 1.0, macOS 15.0, macCatalyst 18.0, *)
+    public typealias Indices = Swift.DefaultIndices<RealityFoundation.RealityRenderer.EntityCollection>
+    @available(iOS 18.0, tvOS 26.0, visionOS 1.0, macOS 15.0, macCatalyst 18.0, *)
+    public typealias Iterator = Swift.IndexingIterator<RealityFoundation.RealityRenderer.EntityCollection>
+    @available(iOS 18.0, tvOS 26.0, visionOS 1.0, macOS 15.0, macCatalyst 18.0, *)
+    public typealias SubSequence = Swift.Slice<RealityFoundation.RealityRenderer.EntityCollection>
+  }
+  public struct CameraSettings {
+    public var isToneMappingEnabled: Swift.Bool
+    public struct ColorBackground {
+      public static func color(_ color: CoreGraphics.CGColor) -> RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+      public static func outputTexture() -> RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+    }
+    public var colorBackground: RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+  }
+  public struct CameraOutput {
+    public struct RelativeViewport {
+      public var originX: Swift.Double
+      public var originY: Swift.Double
+      public var width: Swift.Double
+      public var height: Swift.Double
+      public init(originX: Swift.Double, originY: Swift.Double, width: Swift.Double, height: Swift.Double)
+    }
+    public struct Descriptor {
+      public var colorTextures: [any Metal.MTLTexture]
+      public var viewports: [RealityFoundation.RealityRenderer.CameraOutput.RelativeViewport]
+      public static func singleProjection(colorTexture: any Metal.MTLTexture) -> RealityFoundation.RealityRenderer.CameraOutput.Descriptor
+    }
+    public var colorTextures: [any Metal.MTLTexture] {
+      get
+    }
+    public var viewports: [RealityFoundation.RealityRenderer.CameraOutput.RelativeViewport] {
+      get
+    }
+    public init(_ descriptor: RealityFoundation.RealityRenderer.CameraOutput.Descriptor) throws
+  }
+  @_Concurrency.MainActor public var entities: RealityFoundation.RealityRenderer.EntityCollection {
+    get
+    set
+  }
+  public func subscribe<E>(to event: E.Type, on sourceObject: (any RealityFoundation.EventSource)? = nil, componentType: (any RealityFoundation.Component.Type)? = nil, _ handler: @escaping (E) -> Swift.Void) -> RealityFoundation.EventSubscription where E : RealityFoundation.Event
+  public struct ImageBasedLight {
+    public var resource: RealityFoundation.EnvironmentResource?
+    public var intensityExponent: Swift.Float
+  }
+  @_Concurrency.MainActor public var lighting: RealityFoundation.RealityRenderer.ImageBasedLight {
+    get
+    set
+  }
+  public var activeCamera: RealityFoundation.Entity?
+  public var cameraSettings: RealityFoundation.RealityRenderer.CameraSettings
+  public struct MetalEventAction {
+    public let event: any Metal.MTLEvent
+    public let value: Swift.UInt64
+    public static func wait(for event: any Metal.MTLEvent, value: Swift.UInt64) -> RealityFoundation.RealityRenderer.MetalEventAction
+    public static func signal(_ event: any Metal.MTLEvent, value: Swift.UInt64) -> RealityFoundation.RealityRenderer.MetalEventAction
+  }
+  @available(visionOS, unavailable)
+  public var extendedDynamicRangeOutput: Swift.Bool {
+    get
+    set
+  }
+  @available(visionOS, unavailable)
+  public var extendedDynamicRangeHeadroom: Swift.Float {
+    get
+    set
+  }
+  @_Concurrency.MainActor public init() throws
+  @objc deinit
+  @_Concurrency.MainActor public func update(_ deltaTime: Foundation.TimeInterval) throws
+  @preconcurrency @_Concurrency.MainActor public func updateAndRender(deltaTime: Foundation.TimeInterval, cameraOutput: RealityFoundation.RealityRenderer.CameraOutput, whenScheduled: (@Sendable (RealityFoundation.RealityRenderer) -> Swift.Void)? = nil, onComplete: (@Sendable (RealityFoundation.RealityRenderer) -> Swift.Void)? = nil, actionsBeforeRender: [RealityFoundation.RealityRenderer.MetalEventAction] = [], actionsAfterRender: [RealityFoundation.RealityRenderer.MetalEventAction] = []) throws
+}
+
+  @preconcurrency @_Concurrency.MainActor public func updateAndRender(deltaTime: Foundation.TimeInterval, cameraOutput: RealityFoundation.RealityRenderer.CameraOutput, whenScheduled: (@Sendable (RealityFoundation.RealityRenderer) -> Swift.Void)? = nil, onComplete: (@Sendable (RealityFoundation.RealityRenderer) -> Swift.Void)? = nil, actionsBeforeRender: [RealityFoundation.RealityRenderer.MetalEventAction] = [], actionsAfterRender: [RealityFoundation.RealityRenderer.MetalEventAction] = []) throws
+}
+@available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, tvOS 26.0, *)
+extension RealityFoundation.RealityRenderer.CameraSettings {
+  public var antialiasing: RealityFoundation.AntialiasingMode {
+    get
+    set
+  }
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+@preconcurrency @_Concurrency.MainActor public class AnchorEntity : RealityFoundation.Entity, RealityFoundation.HasAnchoring {
+  @_Concurrency.MainActor @preconcurrency required public init()
+  @available(macOS 10.15, iOS 13.0, macCatalyst 14.0, *)
+  @_Concurrency.MainActor @preconcurrency public init(_ target: RealityFoundation.AnchoringComponent.Target)
+  @_Concurrency.MainActor @preconcurrency convenience public init(world position: Swift.SIMD3<Swift.Float>)
+  @_Concurrency.MainActor @preconcurrency convenience public init(world transform: simd.float4x4)
+  @available(macOS 10.15, iOS 13.0, macCatalyst 14.0, *)
+  @_Concurrency.MainActor @preconcurrency convenience public init(plane alignment: RealityFoundation.AnchoringComponent.Target.Alignment, classification: RealityFoundation.AnchoringComponent.Target.Classification = .any, minimumBounds: Swift.SIMD2<Swift.Float> = [0, 0])
+  @objc deinit
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+@preconcurrency @_Concurrency.MainActor public class PerspectiveCamera : RealityFoundation.Entity, RealityFoundation.HasPerspectiveCamera {
+  @_Concurrency.MainActor @preconcurrency required public init()
+  @objc deinit
+}
+
+  }
+}
+@available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, tvOS 26.0, *)
+public struct ProjectiveTransformCameraComponent : RealityFoundation.Component, Swift.Equatable {
+  public var transform: simd.float4x4
+  @available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, *)
+  public init(projectionMatrix: simd.float4x4)
+  @_Concurrency.MainActor @preconcurrency public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.ProjectiveTransformCameraComponent
+  @_Concurrency.MainActor @preconcurrency public func __toCore(_ coreComponent: RealityFoundation.__ComponentRef)
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+  public static func == (a: RealityFoundation.ProjectiveTransformCameraComponent, b: RealityFoundation.ProjectiveTransformCameraComponent) -> Swift.Bool
+}
+
+  public mutating func next() -> Elements.Element?
+}
+@available(visionOS 1.0, macOS 15.0, iOS 18.0, macCatalyst 18.0, tvOS 26.0, *)
+public protocol EntityCollection : Swift.Collection where Self.Element == RealityFoundation.Entity, Self.Index == Swift.Int {
+  mutating func append(_ entity: RealityFoundation.Entity)
+  mutating func append<S>(contentsOf sequence: S) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+  mutating func insert(_ entity: RealityFoundation.Entity, beforeIndex index: Swift.Int)
+  mutating func insert<S>(contentsOf sequence: S, beforeIndex index: Swift.Int) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+  mutating func remove(_ entity: RealityFoundation.Entity)
+  mutating func remove(at index: Swift.Int)
+  mutating func removeAll()
+  mutating func removeAll(where: (RealityFoundation.Entity) throws -> Swift.Bool) rethrows
+  mutating func replaceAll<S>(_ entities: S) where S : Swift.Sequence, S.Element : RealityFoundation.Entity
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+@preconcurrency @_Concurrency.MainActor public class EnvironmentResource : RealityFoundation.Resource {
+  @_Concurrency.MainActor @preconcurrency public static let __compiledExtension: Swift.String
+  @objc deinit
+  @available(*, noasync, message: "Synchronous loading APIs block the main actor and should not be used in async contexts.  Use init(...) async instead")
+  @_Concurrency.MainActor @preconcurrency public static func load(named name: Swift.String, in bundle: Foundation.Bundle? = nil) throws -> RealityFoundation.EnvironmentResource
+  @available(macOS, introduced: 10.15, deprecated: 15.0, renamed: "init(named:in:)")
+  @available(iOS, introduced: 13.0, deprecated: 18.0, renamed: "init(named:in:)")
+  @available(macCatalyst, introduced: 13.0, deprecated: 18.0, renamed: "init(named:in:)")
+  @available(visionOS, introduced: 1.0, deprecated: 1.0, renamed: "init(named:in:)")
+  @available(tvOS, unavailable)
+  @_Concurrency.MainActor @preconcurrency public static func loadAsync(named name: Swift.String, in bundle: Foundation.Bundle? = nil) -> RealityFoundation.LoadRequest<RealityFoundation.EnvironmentResource>
+  @_Concurrency.MainActor @preconcurrency public static func __load(contentsOf url: Foundation.URL, withName resourceName: Swift.String? = nil) throws -> RealityFoundation.EnvironmentResource
+  @available(visionOS, introduced: 1.0, deprecated: 2.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(macOS, unavailable, introduced: 15.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(iOS, unavailable, introduced: 18.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(macCatalyst, unavailable, introduced: 18.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  @_Concurrency.MainActor @preconcurrency public static func generate(fromEquirectangular cgImage: CoreGraphics.CGImage, withName resourceName: Swift.String? = nil) throws -> RealityFoundation.EnvironmentResource
+  @available(visionOS, introduced: 1.0, deprecated: 2.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(macOS, unavailable, introduced: 15.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(iOS, unavailable, introduced: 18.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(macCatalyst, unavailable, introduced: 18.0, renamed: "EnvironmentResource.init(equirectangular:withName:)")
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  @_Concurrency.MainActor @preconcurrency public static func generate(fromEquirectangular cgImage: CoreGraphics.CGImage, withName resourceName: Swift.String? = nil) async throws -> RealityFoundation.EnvironmentResource
+  @_Concurrency.MainActor @preconcurrency public static func __fromAssets(_ coreIBLAsset: RealityFoundation.__AssetRef?, _ coreSkyboxAsset: RealityFoundation.__AssetRef?) -> RealityFoundation.EnvironmentResource
+  @_Concurrency.MainActor @preconcurrency public static func __exportCompiledResource(contentsOf inURL: Foundation.URL, to outURL: Foundation.URL) throws
+}
+
+  public func encode(to encoder: any Swift.Encoder) throws
+}
+@available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, tvOS 26.0, *)
+public enum CameraFieldOfViewOrientation {
+  case horizontal
+  case vertical
+  public static func == (a: RealityFoundation.CameraFieldOfViewOrientation, b: RealityFoundation.CameraFieldOfViewOrientation) -> Swift.Bool
+  public func hash(into hasher: inout Swift.Hasher)
+  public var hashValue: Swift.Int {
+    get
+  }
+}
+
+  public init(from decoder: any Swift.Decoder) throws
+}
+@available(iOS 18.0, macCatalyst 18.0, macOS 15.0, visionOS 2.0, tvOS 26.0, *)
+public enum AntialiasingMode : Swift.Hashable, Swift.Sendable {
+  case none
+  case multisample4X
+  public static func == (a: RealityFoundation.AntialiasingMode, b: RealityFoundation.AntialiasingMode) -> Swift.Bool
+  public func hash(into hasher: inout Swift.Hasher)
+  public var hashValue: Swift.Int {
+    get
+  }
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+public struct PerspectiveCameraComponent : RealityFoundation.Component, Swift.Equatable {
+  public var near: Swift.Float
+  public var far: Swift.Float
+  public var fieldOfViewInDegrees: Swift.Float
+  @available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, *)
+  public var fieldOfViewOrientation: RealityFoundation.CameraFieldOfViewOrientation
+  public init(near: Swift.Float = 0.01, far: Swift.Float = .infinity, fieldOfViewInDegrees: Swift.Float = 60.0)
+  @available(visionOS 2.0, iOS 18.0, macCatalyst 18.0, macOS 15.0, *)
+  public init(near: Swift.Float = 0.01, far: Swift.Float = .infinity, fieldOfViewInDegrees: Swift.Float = 60.0, fieldOfViewOrientation: RealityFoundation.CameraFieldOfViewOrientation = .vertical)
+  public static func == (a: RealityFoundation.PerspectiveCameraComponent, b: RealityFoundation.PerspectiveCameraComponent) -> Swift.Bool
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+extension RealityFoundation.PerspectiveCameraComponent {
+  public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.PerspectiveCameraComponent
+  public func __toCore(_ coreComponent: RealityFoundation.__ComponentRef)
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+}
+
+@_originallyDefinedIn(module: "RealityKit", macOS 12.0)
+@_originallyDefinedIn(module: "RealityKit", iOS 15.0)
+@_originallyDefinedIn(module: "RealityKit", macCatalyst 15.0)
+public struct AnchoringComponent : RealityFoundation.Component, Swift.Equatable {
+  public enum Target : Swift.Hashable {
+    public struct Alignment : Swift.OptionSet {
+      public static let horizontal: RealityFoundation.AnchoringComponent.Target.Alignment
+      public static let vertical: RealityFoundation.AnchoringComponent.Target.Alignment
+      public static let any: RealityFoundation.AnchoringComponent.Target.Alignment
+      public let rawValue: Swift.UInt8
+      public init(rawValue: Swift.UInt8)
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias ArrayLiteralElement = RealityFoundation.AnchoringComponent.Target.Alignment
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias Element = RealityFoundation.AnchoringComponent.Target.Alignment
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias RawValue = Swift.UInt8
+    }
+    public struct Classification : Swift.OptionSet {
+      public static let wall: RealityFoundation.AnchoringComponent.Target.Classification
+      public static let floor: RealityFoundation.AnchoringComponent.Target.Classification
+      public static let ceiling: RealityFoundation.AnchoringComponent.Target.Classification
+      public static let table: RealityFoundation.AnchoringComponent.Target.Classification
+      public static let seat: RealityFoundation.AnchoringComponent.Target.Classification
+      public static let any: RealityFoundation.AnchoringComponent.Target.Classification
+      public let rawValue: Swift.UInt64
+      public init(rawValue: Swift.UInt64)
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias ArrayLiteralElement = RealityFoundation.AnchoringComponent.Target.Classification
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias Element = RealityFoundation.AnchoringComponent.Target.Classification
+      @available(iOS 13.0, tvOS 26.0, macOS 10.15, macCatalyst 14.0, *)
+      public typealias RawValue = Swift.UInt64
+    }
+    @available(visionOS 1.0, *)
+    @available(macOS, unavailable)
+    @available(iOS, unavailable)
+    @available(macCatalyst, unavailable)
+    @available(tvOS, unavailable)
+    @available(watchOS, unavailable)
+    public enum Chirality : Swift.Hashable {
+      case right
+      case left
+      case either
+      @available(visionOS, unavailable)
+      case any
+      public static func == (a: RealityFoundation.AnchoringComponent.Target.Chirality, b: RealityFoundation.AnchoringComponent.Target.Chirality) -> Swift.Bool
+      public func hash(into hasher: inout Swift.Hasher)
+      public var hashValue: Swift.Int {
+        get
+      }
+    }
+    @available(visionOS, unavailable)
+    case camera
+    case world(transform: simd.float4x4)
+    @available(visionOS, unavailable)
+    case anchor(identifier: Foundation.UUID)
+    case plane(_: RealityFoundation.AnchoringComponent.Target.Alignment, classification: RealityFoundation.AnchoringComponent.Target.Classification, minimumBounds: Swift.SIMD2<Swift.Float>)
+    case image(group: Swift.String, name: Swift.String)
+    @available(macOS 15.0, iOS 18.0, macCatalyst 18.0, visionOS 2.0, *)
+    case referenceImage(from: RealityFoundation.AnchoringComponent.ImageAnchoringSource)
+    @available(visionOS, unavailable, message: "Object anchoring with group and name is not available on visionOS.")
+    case object(group: Swift.String, name: Swift.String)
+    @available(macOS 15.0, iOS 18.0, macCatalyst 18.0, visionOS 2.0, *)
+    case referenceObject(from: RealityFoundation.AnchoringComponent.ObjectAnchoringSource)
+    @available(visionOS, unavailable, message: "Face anchoring is not available on visionOS.")
+    case face
+    @available(visionOS, unavailable, message: "Body anchoring is not available on visionOS.")
+    case body
+    @available(visionOS 1.0, *)
+    @available(macOS, unavailable)
+    @available(iOS, unavailable)
+    @available(tvOS, unavailable)
+    @available(watchOS, unavailable)
+    case hand(_: RealityFoundation.AnchoringComponent.Target.Chirality, location: RealityFoundation.AnchoringComponent.Target.HandLocation)
+    @available(visionOS 1.0, *)
+    @available(macOS, unavailable)
+    @available(iOS, unavailable)
+    @available(tvOS, unavailable)
+    @available(watchOS, unavailable)
+    case head
+    @available(visionOS 26.0, *)
+    @available(macOS, unavailable)
+    @available(iOS, unavailable)
+    @available(tvOS, unavailable)
+    @available(watchOS, unavailable)
+    case accessory(from: RealityFoundation.AnchoringComponent.AccessoryAnchoringSource, location: RealityFoundation.AnchoringComponent.AccessoryLocation)
+    public static func == (lhs: RealityFoundation.AnchoringComponent.Target, rhs: RealityFoundation.AnchoringComponent.Target) -> Swift.Bool
+    public func hash(into hasher: inout Swift.Hasher)
+    public var hashValue: Swift.Int {
+      get
+    }
+  }
+  public let target: RealityFoundation.AnchoringComponent.Target
+  public init(_ target: RealityFoundation.AnchoringComponent.Target)
+  @_Concurrency.MainActor @preconcurrency public func __toCore(_ component: RealityFoundation.__ComponentRef)
+  @_Concurrency.MainActor @preconcurrency public static func __fromCore(_ coreComponent: RealityFoundation.__ComponentRef) -> RealityFoundation.AnchoringComponent
+  public static var __coreComponentType: RealityFoundation.__ComponentTypeRef {
+    get
+  }
+  public static func == (a: RealityFoundation.AnchoringComponent, b: RealityFoundation.AnchoringComponent) -> Swift.Bool
+}
+
+}
+@available(visionOS 26.0, iOS 26.0, tvOS 26.0, macCatalyst 26.0, macOS 26.0, *)
+@available(watchOS, unavailable)
+extension RealityFoundation.Transform : Spatial.ProjectiveTransformable3DFloat {
+  public func applying(_ transform: Spatial.ProjectiveTransform3DFloat) -> RealityFoundation.Transform
+}
+
+@available(iOS 26.0, macOS 26.0, macCatalyst 26.0, tvOS 26.0, *)
+@available(visionOS, unavailable)
+@available(watchOS, unavailable)
+public protocol PostProcessEffect : Swift.Sendable {
+  nonisolated mutating func prepare(for device: any Metal.MTLDevice)
+  nonisolated mutating func postProcess(context: borrowing RealityFoundation.PostProcessEffectContext<any Metal.MTLCommandBuffer>)
+}
+
+@available(iOS 26.0, macOS 26.0, macCatalyst 26.0, tvOS 26.0, *)
+@available(visionOS, unavailable)
+@available(watchOS, unavailable)
+public struct PostProcessEffectContext<CommandBuffer> : ~Swift.Copyable {
+  public var device: any Metal.MTLDevice
+  public var commandBuffer: CommandBuffer
+  public var sourceColorTexture: any Metal.MTLTexture
+  public var sourceDepthTexture: any Metal.MTLTexture
+  public var targetColorTexture: any Metal.MTLTexture
+  public var projection: simd.float4x4
+  public var time: Foundation.TimeInterval
+}
+
+@available(iOS 26.0, macOS 26.0, macCatalyst 26.0, tvOS 26.0, *)
+@available(visionOS, unavailable)
+@available(watchOS, unavailable)
+extension RealityFoundation.PostProcessEffect {
+  public func prepare(for device: any Metal.MTLDevice)
+}

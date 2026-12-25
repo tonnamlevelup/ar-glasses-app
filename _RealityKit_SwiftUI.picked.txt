@@ -1,0 +1,24 @@
+@available(iOS 18.0, macOS 15.0, macCatalyst 18.0, tvOS 26.0, *)
+@available(visionOS, unavailable)
+@available(watchOS, unavailable)
+public struct RealityViewRenderingEffects : Swift.Sendable {
+  public var motionBlur: _RealityKit_SwiftUI.RealityViewRenderingEffectMode
+  public var depthOfField: _RealityKit_SwiftUI.RealityViewRenderingEffectMode
+  public var cameraGrain: _RealityKit_SwiftUI.RealityViewRenderingEffectMode
+  public var antialiasing: RealityFoundation.AntialiasingMode
+  public var dynamicRange: _RealityKit_SwiftUI.RealityViewDynamicRange
+  @available(iOS 26.0, macOS 26.0, macCatalyst 26.0, tvOS 26.0, *)
+  @available(visionOS, unavailable)
+  @available(watchOS, unavailable)
+  public var customPostProcessing: _RealityKit_SwiftUI.RealityViewPostProcessEffect
+}
+
+@available(iOS 26.0, macOS 26.0, macCatalyst 26.0, tvOS 26.0, *)
+@available(visionOS, unavailable)
+@available(watchOS, unavailable)
+public struct RealityViewPostProcessEffect : Swift.Sendable {
+  public static var none: _RealityKit_SwiftUI.RealityViewPostProcessEffect {
+    get
+  }
+  public static func effect(_ object: some PostProcessEffect) -> _RealityKit_SwiftUI.RealityViewPostProcessEffect
+}

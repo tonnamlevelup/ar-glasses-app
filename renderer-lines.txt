@@ -1,0 +1,19 @@
+./RealityFoundation.swiftinterface:1906:public class RealityRenderer {
+./RealityFoundation.swiftinterface:1932:    public typealias Indices = Swift.DefaultIndices<RealityFoundation.RealityRenderer.EntityCollection>
+./RealityFoundation.swiftinterface:1934:    public typealias Iterator = Swift.IndexingIterator<RealityFoundation.RealityRenderer.EntityCollection>
+./RealityFoundation.swiftinterface:1936:    public typealias SubSequence = Swift.Slice<RealityFoundation.RealityRenderer.EntityCollection>
+./RealityFoundation.swiftinterface:1941:      public static func color(_ color: CoreGraphics.CGColor) -> RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+./RealityFoundation.swiftinterface:1942:      public static func outputTexture() -> RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+./RealityFoundation.swiftinterface:1944:    public var colorBackground: RealityFoundation.RealityRenderer.CameraSettings.ColorBackground
+./RealityFoundation.swiftinterface:1956:      public var viewports: [RealityFoundation.RealityRenderer.CameraOutput.RelativeViewport]
+./RealityFoundation.swiftinterface:1957:      public static func singleProjection(colorTexture: any Metal.MTLTexture) -> RealityFoundation.RealityRenderer.CameraOutput.Descriptor
+./RealityFoundation.swiftinterface:1962:    public var viewports: [RealityFoundation.RealityRenderer.CameraOutput.RelativeViewport] {
+./RealityFoundation.swiftinterface:1965:    public init(_ descriptor: RealityFoundation.RealityRenderer.CameraOutput.Descriptor) throws
+./RealityFoundation.swiftinterface:1967:  @_Concurrency.MainActor public var entities: RealityFoundation.RealityRenderer.EntityCollection {
+./RealityFoundation.swiftinterface:1976:  @_Concurrency.MainActor public var lighting: RealityFoundation.RealityRenderer.ImageBasedLight {
+./RealityFoundation.swiftinterface:1981:  public var cameraSettings: RealityFoundation.RealityRenderer.CameraSettings
+./RealityFoundation.swiftinterface:1985:    public static func wait(for event: any Metal.MTLEvent, value: Swift.UInt64) -> RealityFoundation.RealityRenderer.MetalEventAction
+./RealityFoundation.swiftinterface:1986:    public static func signal(_ event: any Metal.MTLEvent, value: Swift.UInt64) -> RealityFoundation.RealityRenderer.MetalEventAction
+./RealityFoundation.swiftinterface:2001:  @preconcurrency @_Concurrency.MainActor public func updateAndRender(deltaTime: Foundation.TimeInterval, cameraOutput: RealityFoundation.RealityRenderer.CameraOutput, whenScheduled: (@Sendable (Reali
+./RealityFoundation.swiftinterface:2004:extension RealityFoundation.RealityRenderer.CameraSettings {
+./RealityFoundation.swiftinterface:15554:extension RealityFoundation.RealityRenderer.EntityCollection : Swift.Sendable {}
