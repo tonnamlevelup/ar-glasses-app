@@ -49,8 +49,10 @@ import simd
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { throw Fault.noGPU }
         painter = try RealityRenderer(); device = d; queue = q; screen = s
         super.init()
-        painter.cameraSettings.isToneMappingEnabled = false; painter.cameraSettings.antialiasing = .multisample4X; painter.lighting.intensityExponent = 0.6; backdrop(nil)
+        painter.cameraSettings.isToneMappingEnabled = false; painter.cameraSettings.antialiasing = .multisample4X; backdrop(nil)
         base.addChild(camera); camera.camera.near = 0.02; camera.camera.far = 900; camera.camera.fieldOfViewOrientation = .vertical
+        // ตัววาดนี้ไม่มีแสงมาให้เหมือน ARView ของที่ใช้แสง (ลูกโลก) จะดำสนิท จึงติดไฟไว้กับหัว หันไปทางไหนก็สว่างเท่ากัน
+        for (up, side, lux) in [(Float(-0.6), Float(0.55), Float(2600)), (0.35, -0.8, 1200)] { let l = DirectionalLight(); l.light.intensity = lux; l.orientation = simd_quatf(angle: side, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [1, 0, 0]); camera.addChild(l) }
         // ฉากทดสอบ: มุมแนวตั้ง 90 องศา ของอยู่ห่าง 2 เมตร ภาพจึงสูง 4 เมตรพอดี
         let test = Entity(), eye = PerspectiveCamera(), wide = Float(Card.width) / Float(Card.height); eye.camera.fieldOfViewInDegrees = 90; eye.camera.fieldOfViewOrientation = .vertical
         let grey = ModelEntity(mesh: .generatePlane(width: 4 * wide * Card.share, height: 4 * Card.share), materials: [UnlitMaterial(color: UIColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))]); grey.position = [0, 0, -2]

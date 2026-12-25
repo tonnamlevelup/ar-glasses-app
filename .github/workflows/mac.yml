@@ -29,11 +29,14 @@ jobs:
           grep -E "error:|BUILD|fatal" mac.log | sed "s#$PWD/##" | sort -u | head -80 | tee seen/build.txt; grep -q "BUILD SUCCEEDED" mac.log || { tail -40 mac.log > seen/build-tail.txt; exit 1; }
       - name: Run
         run: |
-          A=$(ls -d build/Build/Products/Release-maccatalyst/*.app | head -1); codesign -s - --force --deep "$A"; B="$A/Contents/MacOS/ARGlasses"; ls -la "$A/Contents/MacOS"
-          for d in menu vrset0 vrwide vrfit1; do
-            DEMO=$d DUMP="$PWD/seen/$d" "$B" > seen/$d.log 2>&1 & p=$!
-            sleep 26; screencapture -x seen/$d-screen.png || true; if kill -0 $p 2>/dev/null; then echo "$d ยังอยู่" >> seen/alive.txt; kill -9 $p; wait $p 2>/dev/null || true; else r=0; wait $p || r=$?; echo "$d ปิดเอง รหัส $r" >> seen/alive.txt; fi
-          done; cat seen/alive.txt; sleep 5
+          A=$(ls -d "$PWD"/build/Build/Products/Release-maccatalyst/*.app | head -1); codesign -s - --force --deep "$A"; B="$A/Contents/MacOS/ARGlasses"; I=com.tonnamlevelup.arglasses2
+          defaults write $I NSQuitAlwaysKeepsWindows -bool false; defaults write $I ApplePersistenceIgnoreState -bool true
+          for d in vrwide menu vrmenu vrset0 vrfit1; do
+            rm -rf ~/Library/"Saved Application State"/$I.savedState; : > seen/$d.log
+            open -n -F -a "$A" --env DEMO=$d --env DUMP="$PWD/seen/$d" -o "$PWD/seen/$d.log" --stderr "$PWD/seen/$d.log" || true
+            sleep 24; screencapture -x seen/$d-screen.png || true
+            if pgrep -x ARGlasses >/dev/null; then echo "$d ยังอยู่" >> seen/alive.txt; pkill -TERM -x ARGlasses || true; sleep 2; pkill -KILL -x ARGlasses || true; else echo "$d ปิดเอง" >> seen/alive.txt; fi; sleep 1
+          done; cat seen/alive.txt; sleep 4
           if grep -q "ปิดเอง" seen/alive.txt; then d=$(grep "ปิดเอง" seen/alive.txt | head -1 | cut -d' ' -f1); ( DEMO=$d DUMP="$PWD/seen/lldb-$d" lldb --batch -o run -k "bt 40" -k "register read rax rdi rsi" -k quit "$B" > seen/lldb-$d.txt 2>&1 & q=$!; ( sleep 100; kill -9 $q 2>/dev/null ) & wait $q || true ); fi
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/ARGlasses* 2>/dev/null | head -2); do cp "$f" "seen/crash-$(basename "$f").txt"; done; true
       - name: Save
