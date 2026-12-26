@@ -135,9 +135,9 @@ extension HandLogic {
     static func coachTest(_ open: [(CGFloat, CGFloat)], _ pinch: [(CGFloat, CGFloat)], _ fist: [(CGFloat, CGFloat)]) -> String {
         let h = HandLogic(), view = CGSize(width: 874, height: 655); var c = Coach(now: 10), t = 10.0
         func go(_ s: [(CGFloat, CGFloat)], _ n: Int) { for _ in 0..<n { t += 1 / 30; h.feed(HandRaw(points: s.map { CGPoint(x: 430 + $0.0 * 120 + noise(0.8), y: 330 + $0.1 * 120 + noise(0.8)) }, right: true, time: t), now: t, view: view, sens: 1); _ = c.hand(h.state, pinching: h.pinching, palm: false, t) } }
-        go(open, 25); let a = c.step; go(fist, 12); go(open, 12); let b = c.count; for _ in 0..<3 { go(pinch, 8); go(open, 12) }
+        go(open, 25); let z = c.step; c.popped(t); let w = c.count; for _ in 0..<Coach.pokes { c.popped(t, finger: true) }; let a = c.step; go(fist, 12); go(open, 12); let b = c.count; for _ in 0..<3 { go(pinch, 8); go(open, 12) }
         let d = c.step; for _ in 0..<Coach.pops { c.popped(t) }; c.moved(t); for _ in 0..<25 { t += 1 / 30; _ = c.hand(nil, pinching: false, palm: true, t) }; let e = c.count; c.pressedPalm(t)
-        return "\(a == .pinch && b == 0 && d == .pop && e == 1 && c.step == .done && Coach.tune([0.5, 1, 0.2]) > 1.5 && Coach.tune([5, 4, 6]) == 0 ? "ผ่าน" : "ไม่ผ่าน") ฝึกใช้มือ (\(a) \(b) \(d) \(e) \(c.step))"
+        return "\(z == .touch && w == 0 && a == .pinch && b == 0 && d == .pop && e == 1 && c.step == .done && Coach.tune([0.5, 1, 0.2]) > 1.5 && Coach.tune([5, 4, 6]) == 0 ? "ผ่าน" : "ไม่ผ่าน") ฝึกใช้มือ (\(a) \(b) \(d) \(e) \(c.step))"
     }
     private static func noise(_ s: CGFloat) -> CGFloat { (CGFloat.random(in: -1...1) + .random(in: -1...1) + .random(in: -1...1)) * s }
     /// พิมพ์แป้นที่ห่าง 42 ซม. 200 ครั้ง ปุ่มกว้าง 2.5 ซม. ทั้งสาย: จุดบนมือที่สั่น -> ตรรกะมือ -> ระยะจากรูปมือ -> การแตะ ขณะหัวส่ายตลอด ต้องได้ปุ่มถูกครั้งละหนึ่งตัว

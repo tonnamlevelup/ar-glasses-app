@@ -92,6 +92,10 @@ import UIKit
     private var glow2ID: String?, coverLeft: Float = 0, dips = [Dip(), Dip()]
     /// อยู่ในระยะเอื้อม และที่เดิมกับขนาดเดิมก่อนถูกเรียกเข้ามา (stay = ผู้ใช้ส่งกลับไปเอง อย่าเรียกเข้ามาให้อีก)
     var close = false, home: (at: simd_float4x4, scale: Float)?, stay = false
+    /// ถอยจางไปชั่วคราวตอนเปิดหน้าแอป เหมือนหน้าโฮมของ Vision Pro ไอคอนจะได้ไม่ซ้อนกับตัวหนังสือข้างหลัง fade = จางไปแค่ไหน 0–1
+    var away = false
+    private(set) var fade: Float = 0
+    var shown: Bool { fade < 0.98 }
     static let barSize = CGSize(width: 250, height: 40)
     var barRect: CGRect { CGRect(x: size.width / 2 - 125, y: size.height + 9, width: 250, height: 40) }
     /// ซ่อนแถบจับชั่วคราวตอนมีแป้นพิมพ์วางทับอยู่ข้างหน้า
@@ -192,7 +196,7 @@ import UIKit
     struct Hit { let panel: Panel; let point: CGPoint; let distance: Float; let world: V3; let spot: Spot?; var back = false }
     /// ยิงเส้นไปที่หน้าต่าง slop = เผื่อขอบปุ่มกี่พอยต์
     func hit(_ o: V3, _ d: V3, slop: CGFloat, keep: String? = nil) -> Hit? {
-        guard root.isEnabled, anchor != nil, let (p, t, back) = plane(o, d) else { return nil }
+        guard root.isEnabled, !away, anchor != nil, let (p, t, back) = plane(o, d) else { return nil }
         // มองจากด้านหลัง: ทั้งบานเป็นปุ่มเดียว กดแล้วหันมาหาเรา
         if back {
             let all = CGRect(origin: .zero, size: size); guard !bare, all.contains(p) else { return nil }
@@ -204,7 +208,7 @@ import UIKit
     }
     /// จุดบนระนาบของหน้าต่างแม้จะเลยขอบไปแล้ว ใช้ตอนนิ้วแตะค้างอยู่
     func flat(_ o: V3, _ d: V3) -> Hit? {
-        guard anchor != nil, let (p, t, back) = plane(o, d), !back else { return nil }
+        guard anchor != nil, !away, let (p, t, back) = plane(o, d), !back else { return nil }
         return Hit(panel: self, point: p, distance: t, world: o + simd_normalize(d) * t, spot: nil)
     }
     /// จุดที่เส้นนี้ตัดระนาบ (พอยต์) ระยะ (เมตร) และมองจากด้านหลังหรือเปล่า
@@ -258,6 +262,7 @@ import UIKit
             let left = max(0, g.left - dt / 0.38), r = left * left * (3 - 2 * left); slide = left > 0 ? (g.from, g.ratio, left) : nil
             body.position = g.from * r; body.scale = V3(repeating: scale * grow * (1 + (g.ratio - 1) * r))
         } else if flyFrom == nil { body.position = .zero }
+        if away || fade > 0 { dissolve(dt) }
         nominal = body.transform.matrix
         if let c = recess, c.k > 1.001 { let at = root.position(relativeTo: nil); body.position = body.position * c.k + root.convert(direction: (at - c.eye) * (c.k - 1), from: nil); body.scale *= c.k }
         light(glow, hover, pressed ? 0.34 : 0.07 + 0.17 * heat, &glowID, &glowLevel); light(glow2, hover2, pressed2 ? 0.34 : 0.07 + 0.17 * heat2, &glow2ID, &glow2Level)
@@ -268,6 +273,11 @@ import UIKit
         glow.scale = V3(repeating: 1 - 0.07 * dips[0].amount); glow2.scale = V3(repeating: 1 - 0.07 * dips[1].amount)
         if sparkLeft > 0 { sparkLeft -= dt; if sparkLeft <= 0 { spark.isEnabled = false } }
         tick?(dt)
+    }
+    private func dissolve(_ dt: Float) {
+        let to: Float = away ? 1 : 0; fade += (to - fade) * (1 - exp(-dt * 17)); if abs(to - fade) < 0.02 { fade = to }
+        body.isEnabled = shown; body.scale *= 1 - 0.07 * fade
+        if #available(iOS 18.0, *) { if fade > 0 { body.components.set(OpacityComponent(opacity: 1 - fade)) } else { body.components.remove(OpacityComponent.self) } }
     }
     private var glowLevel = -1, glow2Level = -1
     private static let quiet: Set<String> = ["scroll", "video", "web"]

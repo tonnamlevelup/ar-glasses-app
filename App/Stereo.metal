@@ -178,6 +178,7 @@ struct StereoRoom {
     float4 own0;      // มือแรกวางตามความลึกจริง: 1/ระยะ ของแต่ละจุดในภาพ = x + y·ขวา + z·ล่าง (w = 1 เปิดใช้)
     float4 own1;      // มือที่สอง
     float4 move;      // มือสองข้างเลื่อนไปแล้วเท่าไรตั้งแต่ภาพที่ตัดมา จนถึงภาพห้องล่าสุด (tan)
+    int pair;         // 1 = ภาพของแอปวาดแยกให้ตาแต่ละข้างแล้ว ไม่ต้องเลื่อนหรือเติมอะไร
 };
 static float3 turned(float4 a, float4 b, float4 c, float3 v) { return float3(dot(a.xyz, v), dot(b.xyz, v), dot(c.xyz, v)); }
 // ความทึบของหน้าต่างจากรูปทรงของมันเอง (มุมมน ขอบนุ่มหนึ่งจุด) ไม่ต้องพึ่งช่องโปร่งใสของภาพ ซึ่งบางเครื่องไม่มีให้ -1 = ไม่ใช่แผ่นทึบ
@@ -214,8 +215,8 @@ static AppLayer layer(texture2d<float, access::sample> src, constant StereoParam
     w.own = own; w.body = own >= 0 ? inside(planes[own], t, eye, px) : -1.0; bool solid = w.body >= 0.0; if (!solid && m.full == 1) w.body = 1.0;
     if (own < 0 && p.ground == 1) inv = hitPlane(planes[p.count], t, eye, 0.0, 0.0);
     if (own < 0 && inv <= 0.0) inv = p.back;
-    float2 at = float2(t.x + eye * inv, t.y);
-    if (p.count > 0 && p.ipd > 0.0) {
+    float2 at = m.pair == 1 ? t : float2(t.x + eye * inv, t.y);
+    if (m.pair == 0 && p.count > 0 && p.ipd > 0.0) {
         float z, grow = own < 0 ? 0.0025 : 0.0;
         if (topPlane(planes, p.count, at, 0.0, grow, 0.0, -1, z) != own) {
             float way = 0.0; const float hop = 0.006;
@@ -284,6 +285,7 @@ kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
                        texture2d<float, access::sample> mask [[texture(6)]],
                        texture2d<float, access::sample> lumaH [[texture(7)]],
                        texture2d<float, access::sample> toneH [[texture(8)]],
+                       texture2d<float, access::sample> srcR [[texture(9)]],
                        constant StereoParams &p [[buffer(0)]],
                        constant StereoPlane *planes [[buffer(1)]],
                        constant StereoRoom &m [[buffer(2)]],
@@ -311,8 +313,11 @@ kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
     // ── หน้าต่างและของในแอป
     float3 now = turned(p.turn0, p.turn1, p.turn2, ray), u = float3(0.0), a = float3(0.0); float2 k = 1.0 / (2.0 * p.tanHalf);
     if (now.z > 0.05) {
-        float2 t = now.xy / now.z; AppLayer top = layer(src, p, m, planes, t, eye, px, -1); u = top.u; a = top.a;
-        if (top.own >= 0 && top.body >= 0.0 && top.body < 1.0) { AppLayer low = layer(src, p, m, planes, t, eye, px, top.own); u += low.u * (1.0 - a); a += low.a * (1.0 - a); } // ขอบแผ่น: ผสมกับบานที่อยู่ข้างหลังจริงๆ
+        float2 t = now.xy / now.z; bool other = m.pair == 1 && side > 0.0; AppLayer top;
+        if (other) top = layer(srcR, p, m, planes, t, eye, px, -1); else top = layer(src, p, m, planes, t, eye, px, -1);
+        u = top.u; a = top.a;
+        if (top.own >= 0 && top.body >= 0.0 && top.body < 1.0) {
+            AppLayer low; if (other) low = layer(srcR, p, m, planes, t, eye, px, top.own); else low = layer(src, p, m, planes, t, eye, px, top.own); u += low.u * (1.0 - a); a += low.a * (1.0 - a); } // ขอบแผ่น: ผสมกับบานที่อยู่ข้างหลังจริงๆ
     }
 
     // ── มือ: เส้นขอบที่วาดทับ และช่องที่เจาะให้เห็นมือจริงหน้าหน้าต่าง (มือที่มีความลึกของตัวเองวาดทีหลังสุด)

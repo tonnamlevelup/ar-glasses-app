@@ -89,6 +89,8 @@ final class Prefs {
     /// หน้าต่างเปิดมาในระยะเอื้อมให้แตะด้วยนิ้ว และเคยบอกวิธีไปแล้วกี่ครั้ง
     var touch: Bool { get { d.object(forKey: "touch") as? Bool ?? true } set { d.set(newValue, forKey: "touch") } }
     var touchTold: Int { get { d.integer(forKey: "touchTold") } set { d.set(newValue, forKey: "touchTold") } }
+    /// วาดแยกให้ตาซ้ายขวาคนละภาพ ปิดเองถ้าเคยทำให้แอปล้ม
+    var pair: Bool { get { d.object(forKey: "pair") as? Bool ?? true } set { d.set(newValue, forKey: "pair") } }
     var occlusion: Bool { get { d.object(forKey: "occlusion") as? Bool ?? true } set { d.set(newValue, forKey: "occlusion") } }
     var sens: Double { get { d.object(forKey: "sens") as? Double ?? 1 } set { d.set(newValue, forKey: "sens") } }
     /// เคยผ่านหน้าฝึกใช้มือแล้ว และแต้มต่อเวลาจีบของคนนี้

@@ -109,6 +109,7 @@ import Combine
         c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("เปิดอยู่"); Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
         // รุ่นก่อน 2.3.4 ล้มตอนเข้าโหมดนี้แล้วปิดไว้ให้เอง รุ่นนี้วาดคนละวิธี จึงเปิดกลับให้หนึ่งครั้ง ถ้ารุ่นนี้ล้มเองค่อยปิด จะได้ไม่ล้มซ้ำ
         if prefs.wideTry < 4 { prefs.wideTry = 4; prefs.look.wide = true } else if Trace.wideFell { prefs.look.wide = false }
+        if Trace.pairFell { prefs.pair = false }
         run(reset: false); wakeBrain()
     }
     /// เดินเฟรมตามจังหวะของ ARView (ตอนใช้กล้องอัลตร้าไวด์ easel เดินให้แทน)
@@ -144,11 +145,11 @@ import Combine
         if let a = held ?? aim, let s = a.spot, carrying == nil { a.panel.hover = s.id; a.panel.pressed = held != nil }
         lightFingers(dt); recess()
         launcher.step(dt); followMenu(dt)
-        panels.forEach { $0.animate(dt) }
+        let home = launcher.isOpen; for p in panels { p.away = home && !p.bare && p.kind != .keys && p !== carrying; p.animate(dt) }
         scrollScript(dt)
         if let w = web, let p = panel(.web), !wantTyping {
             let d = p.root.position(relativeTo: nil) - eye, front = simd_dot(p.root.orientation(relativeTo: nil).act(V3(0, 0, 1)), d) < 0
-            w.tick(dt, visible: front && simd_dot(simd_normalize(d), fwd) > 0.55, slow: Double(heat + 1), calm: keys != nil, live: live)
+            w.tick(dt, visible: front && !p.away && simd_dot(simd_normalize(d), fwd) > 0.55, slow: Double(heat + 1), calm: keys != nil, live: live)
         }
         placeLive()
         stepWorld(dt); stepShade()
@@ -172,7 +173,17 @@ import Combine
         if planes, haveFloor, readyAt > 0, now - readyAt > 25, lostAt == 0 { planes = false; run(reset: false) }
         // กลับมาแล้วหาห้องเดิมไม่เจอนานเกินไป: เริ่มห้องใหม่ให้เอง แล้วเรียงหน้าต่างไว้ตรงหน้า
         if lostAt > 0, now - lostAt > 9 { say("หาห้องเดิมไม่เจอ เริ่มห้องใหม่ให้แล้ว", 5); restartRoom() }
-        sharpen()
+        sharpen(); pairUp(now)
+    }
+    /// วาดหน้าต่างแยกให้ตาแต่ละข้าง เริ่มหลังกล้องเดินนิ่งแล้ว ถ้าเครื่องร้อนหรือวาดไม่ทันจะกลับไปวาดภาพเดียวเอง
+    private var pairAt = 0.0, pairSlow = 0, pairFine = false
+    private func pairUp(_ now: Double) {
+        guard wideOn, let e = easel else { pairAt = 0; pairSlow = 0; return }
+        let want = wideFine && prefs.pair && prefs.look.deep && heat == 0 && pairSlow < 4
+        if want != e.pair { if want, pairAt == 0 { Trace.mark("สองตา: เริ่ม") }; e.pair = want; pairAt = want ? now : 0; return }
+        guard e.pair else { return }
+        if !pairFine, now - pairAt > 5 { pairFine = true; Trace.mark("สองตา: ใช้ได้") }
+        if !isDemo, now - pairAt > 3 { pairSlow = fps < 44 ? pairSlow + 1 : 0; if pairSlow == 4 { Trace.mark("สองตา: วาดไม่ทัน \(Int(fps))/วิ") } }
     }
     private func feedCamera() {
         if wideOn { feedWide(); return }
@@ -363,6 +374,8 @@ import Combine
         /// ทิศนิ้วบนหน้าต่าง จุดที่วาดวงแหวน เวลาที่ชี้หน้าต่างไกลค้างไว้ และเวลาที่นิ้วอยู่นอกระยะสบาย
         var turn: Float = -1.2, shown = CGPoint.zero, point = 0.0, off = 0.0, flee = false, at = 0.0, lastKey = 0.0, lastBy = 0
     }
+    /// คำสั่งที่กำลังทำมาจากนิ้วแตะ ไม่ใช่จีบ
+    private var byFinger = false
     private var tips = [Tip(), Tip()], halos = [Halo(), Halo()], resume: Panel?
     private var finger: Panel.Hit? { tips[active].hit }
     private func dropFingers() { dropFinger(0); dropFinger(1) }
@@ -404,8 +417,8 @@ import Combine
             guard p.kind != .keys else { return }
             if tips[i].drag == .none { grab(i, p, id) }
             slide(i, p, time)
-        case .tap: if !tips[i].spent, p.kind != .keys, let s = tips[i].spot { if ["web", "scroll", "video"].contains(s.id) { click() }; letGo(i, time); activate(p, s.id, t.start) } else { letGo(i, time) }
-        case .lift: let s = tips[i].drag == .off && !tips[i].spent ? tips[i].spot : nil; letGo(i, time); if let s { activate(p, s.id, t.start) }
+        case .tap: if !tips[i].spent, p.kind != .keys, let s = tips[i].spot { if ["web", "scroll", "video"].contains(s.id) { click() }; letGo(i, time); byFinger = true; activate(p, s.id, t.start); byFinger = false } else { letGo(i, time) }
+        case .lift: let s = tips[i].drag == .off && !tips[i].spent ? tips[i].spot : nil; letGo(i, time); if let s { byFinger = true; activate(p, s.id, t.start); byFinger = false }
         case .cancel: letGo(i, time)
         }
     }
@@ -771,7 +784,7 @@ import Combine
         guard wideOn else { return "กล้องปกติของ ARKit · " + screen + (stereo.renderer.spin.trust > 0.5 ? " · หมุนตามหัวแล้ว" : "") + stuck }
         if wideEye.rate == 0 { return "กำลังเปิดกล้องอัลตร้าไวด์ · " + screen + stuck }
         let b = beat.now, wide = Int((atan(wideTan * Float(prefs.look.span)) * 360 / .pi).rounded()), ms = Int((late * 1000).rounded())
-        return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)° · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
+        return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)°\(easel?.pair == true ? " · แยกสองตา" : "") · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
     }
 
     private func swapEye() { later { $0.prefs.look.wide ? $0.openWide() : $0.closeWide() } }
@@ -817,7 +830,7 @@ import Combine
         var far: Float = 1.1
         if prefs.look.room >= 0.5 { far = Float(prefs.look.room) } else if let a = aim, a.distance.isFinite { far = a.distance } else {
             var best: Float = 0.9
-            for p in panels where p.anchor != nil { let d = p.root.position(relativeTo: nil) - eye, l = max(0.05, simd_length(d)), c = simd_dot(d / l, fwd); if c > best { best = c; far = l } }
+            for p in panels where p.anchor != nil && !p.away { let d = p.root.position(relativeTo: nil) - eye, l = max(0.05, simd_length(d)), c = simd_dot(d / l, fwd); if c > best { best = c; far = l } }
         }
         backNow += (1 / min(4, max(0.5, far)) - backNow) * (1 - exp(-dt * 3))
         let inWorld = world != nil && !outside, back = inWorld ? 0 : backNow, glue: Int32 = inWorld && (wideOn || !realHand) ? 0 : 1
@@ -840,9 +853,9 @@ import Combine
         }
         var list: [StereoRenderer.Plane] = []
         func add(_ m: simd_float4x4, _ w: Float, _ h: Float, round: Float = 0, solid: Float = 0) { list.append(plane(m, w, h, round: round, solid: solid)) }
-        for p in panels where p.anchor != nil {
+        for p in panels where p.anchor != nil && p.shown {
             if p.bare { let base = p.frameAt; for x in launcher.planes() { add(base * x.0.transformMatrix(relativeTo: p.body), x.1, x.2) }; continue }
-            add(p.frameAt, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barAt, 0.25, 0.04); add(p.cornerAt, 0.044, 0.044) }
+            add(p.frameAt, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: p.fade > 0 ? 0 : 1); if p.chrome { add(p.barAt, 0.25, 0.04); add(p.cornerAt, 0.044, 0.044) }
         }
         if cursor.isEnabled, aim == nil, held == nil { add(cursor.transformMatrix(relativeTo: nil), 0.03, 0.03) }
         if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.37 * g.scale, 0.37 * g.scale)) } // ใหญ่กว่าลูกโลกนิดหนึ่ง ถ้าเล็กกว่าจะเห็นรอยผ่า
@@ -1172,7 +1185,7 @@ import Combine
         case "coach": startCoach()
         case "coachskip": coach?.skip(CACurrentMediaTime()); p.redraw()
         case "coachend": prefs.coached = true; close(p); openMenu()
-        case "bubble": coach?.popped(CACurrentMediaTime()); p.flash("bubble"); p.redraw()
+        case "bubble": coach?.popped(CACurrentMediaTime(), finger: byFinger); p.flash("bubble"); p.redraw()
         case "reopen": reopen()
         case "newroom": say("กำลังเริ่มห้องใหม่ ขยับมือถือช้าๆ", 6); restartRoom()
         case "safe": prefs.safe = prefs.safe >= 4 ? 1 : prefs.safe * 2; p.redraw()
@@ -1472,7 +1485,7 @@ import Combine
         func pinch() async { await fingers(FakeCamera.sidePinch, 5); for _ in 0..<4 { await step() }; await fingers(FakeCamera.sideOpen, 5); for _ in 0..<4 { await step() } }
         func note(_ ok: Bool, _ s: String) { log.append((ok ? "ผ่าน " : "ไม่ผ่าน ") + s) }
         startCoach(); for _ in 0..<60 where coach?.step == .show { await step() }
-        note(coach?.step == .pinch, "ยกมือ"); var n = 0
+        note(coach?.step == .touch, "ยกมือ"); coach?.skip(CACurrentMediaTime()); redraw(.coach); var n = 0
         for _ in 0..<6 where coach?.step == .pinch { n += 1; await pinch() }
         note(coach?.step == .pop && n == 3, "จีบ 3 ใน \(n) ครั้ง (แต้มต่อ \(String(format: "%.1f", prefs.personal)))"); n = 0
         for _ in 0..<9 where coach?.step == .pop { n += 1; _ = await reach { spot(panel(.coach), "bubble") }; await pinch() }
@@ -1634,8 +1647,8 @@ import Combine
         for ch in ["h", "i"] { await poke(spot(keys?.panel, "k=" + ch), shot: ch == "h" ? "key" : nil) }
         await rest(4); note(keys?.text == "hi", "พิมพ์ hi ได้ \(keys?.text ?? "-")")
         openMenu(); for _ in 0..<30 { await frame(eye + V3(0.1, -0.18, -0.28)) }
-        await poke(spot(launcher.panel, "app:timer"), shot: "app"); await rest(10)
-        note(panel(.timer)?.close == true && !launcher.isOpen, "แตะไอคอนแอป"); print("POKE จบ " + log.joined(separator: " · "))
+        await poke(spot(launcher.panel, "app:settings"), shot: "app"); await rest(12)
+        note(panel(.settings)?.close == true && !launcher.isOpen, "แตะไอคอนแอป"); Shot.want = "opened"; print("POKE จบ " + log.joined(separator: " · "))
         while true { await frame(eye + V3(0.08, -0.16, -0.3)) }
     }
     #endif
@@ -1735,7 +1748,7 @@ import Combine
             case "apps", "vrapps": openMenu(); if name == "vrapps" { setVR(true) }
             case "apps2": previous = [SavedWindow(kind: "clock", scale: 1), SavedWindow(kind: "weather", scale: 1), SavedWindow(kind: "script", scale: 0.9)]; openMenu()
             case "reopen": previous = [SavedWindow(kind: "clock", scale: 1), SavedWindow(kind: "weather", scale: 1), SavedWindow(kind: "script", scale: 0.9)]; openMenu(); try? await Task.sleep(nanoseconds: 1_200_000_000); activate(launcher.panel, "reopen", .zero)
-            case "coach0", "coach1", "coach2", "coach3", "coach4", "coach5", "vrcoach":
+            case "coach0", "coach1", "coach2", "coach3", "coach4", "coach5", "coach6", "vrcoach":
                 startCoach(); for _ in 0..<(Int(name.suffix(1)) ?? 1) { coach?.skip(CACurrentMediaTime()) }; if name == "coach1" { coachBeat = 1 }; redraw(.coach); if name == "vrcoach" { setVR(true) }
             case "monkey": await monkey()
             case "play": await play()
@@ -1917,7 +1930,7 @@ extension Engine {
     }
 
     // หน้าฝึกใช้มือ
-    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime()); open(.coach) }
+    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime(), pokeable: prefs.touch); open(.coach) }
     private func stepCoach(_ now: Double) {
         guard coach != nil else { return }
         let old = coach?.step

@@ -24,6 +24,7 @@ final class StereoRenderer: @unchecked Sendable {
         var light: Float = 1, fine: Float = 1 / 1920
         var hd: Int32 = 0, clear: Int32 = 0, cut: Int32 = 1, full: Int32 = 0
         var own0 = SIMD4<Float>(0, 0, 0, 0), own1 = SIMD4<Float>(0, 0, 0, 0), move = SIMD4<Float>(0, 0, 0, 0)
+        var pair: Int32 = 0
     }
     struct Plane { var origin = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), forward = SIMD4<Float>() }
     private var planes: [Plane] = [], ground: Plane?
@@ -48,6 +49,8 @@ final class StereoRenderer: @unchecked Sendable {
     /// ภาพห้องล่าสุด กับภาพก่อนหน้าไม่กี่ภาพ มือที่วางตามความลึกจริงตัดมาจากภาพเดียวกับที่ตัวจับมือเห็น ขอบจึงตรงเสมอ
     private var room: Room?, past: [Room] = [], cache: CVMetalTextureCache?, look = Fit.Look(), flipped = false, late = 0.0
     var usableWide: Bool { pipeWide != nil && probe != nil }
+    /// มีภาพห้องมาแล้วหรือยัง
+    var roomy: Bool { lock.lock(); defer { lock.unlock() }; return room != nil }
     /// การ์ดจอเขียนบอกว่าภาพของแอปมีช่องโปร่งใสจริงไหม บางเครื่องให้ภาพแบบที่ไม่มี
     private var probe: MTLBuffer?, glassy = false, flatDepth: MTLTexture?
     /// ค่าจากหน้าตั้งค่า และภาพกล้องเก่ากว่าเวลาที่แจ้งกี่วินาที
@@ -163,8 +166,8 @@ final class StereoRenderer: @unchecked Sendable {
         let m = x.projection; var g = pack(); g.p.tanHalf = SIMD2(1 / abs(m.columns.0.x), 1 / abs(m.columns.1.y)); g.p.proj = SIMD2(m.columns.2.z, m.columns.3.z)
         draw(x.commandBuffer, g, color: x.sourceColorTexture, depth: x.sourceDepthTexture)
     }
-    /// วาดสองตาจากภาพของแอปหนึ่งภาพ depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
-    func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, depth: (any MTLTexture)?, card: Card? = nil) {
+    /// วาดสองตาจากภาพของแอปหนึ่งภาพ right = ภาพที่วาดจากตาขวาแยกต่างหาก (color จึงเป็นของตาซ้าย) depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
+    func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, right: (any MTLTexture)? = nil, depth: (any MTLTexture)?, card: Card? = nil) {
         var p = g.p, list = g.list; let floor = g.floor, shot = g.shot
         lock.lock(); let hand = hands.isEmpty || bare ? blank : hands[handIndex], sit = seats, old = handTime.flatMap { t in past.last { abs($0.time - t) < 0.002 } }, mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late, vivid = card?.p3 ?? p3; lock.unlock()
         if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดห้องครั้งแรก \(color.width)x\(color.height)") }
@@ -185,7 +188,7 @@ final class StereoRenderer: @unchecked Sendable {
             let a = rows(from), c = rows(wide.time - behind), h = rows(seen.map { $0 - behind } ?? from); var r = wide.p
             p.turn0 = a[0]; p.turn1 = a[1]; p.turn2 = a[2]; r.cam0 = c[0]; r.cam1 = c[1]; r.cam2 = c[2]; r.han0 = h[0]; r.han1 = h[1]; r.han2 = h[2]
             if probe?.contents().load(as: UInt32.self) == 1 { glassy = true }
-            r.clear = card?.clear ?? glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
+            r.pair = right != nil ? 1 : 0; e.setTexture(right ?? color, index: 9); r.clear = card?.clear ?? glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
             // มือที่วางตามความลึกจริง: เลื่อนไปดักตำแหน่งในภาพห้องล่าสุดด้วยความเร็วของนิ้ว จะได้ไม่ช้ากว่าห้อง
             let cut = old ?? wide, gone = Float(max(0, min(0.05, wide.time - cut.time)))
             for (i, s) in sit.prefix(2).enumerated() { if let s { let o = SIMD4<Float>(s.sheet.c, 1), f = s.flow * gone; if i == 0 { r.own0 = o; r.move.x = f.x; r.move.y = f.y } else { r.own1 = o; r.move.z = f.x; r.move.w = f.y } } }
