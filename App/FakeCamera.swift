@@ -76,18 +76,19 @@ enum FakeCamera {
     }
     /// ห้องเดิมที่มองจากหัวที่หันไปแล้ว q = ท่าหัว f = ระยะโฟกัสเป็นพิกเซล
     static func turned(_ q: simd_quatf, _ f: Float) -> [SIMD3<Float>] {
-        let src = room; var out = src
+        let src = room, w = W, h = H; var out = src
+        let midX = Float(w) / 2, midY = Float(h) / 2, endX = Float(w) - 1.01, endY = Float(h) - 1.01
         out.withUnsafeMutableBufferPointer { buf in
             nonisolated(unsafe) let b = buf
-            DispatchQueue.concurrentPerform(iterations: H) { y in
-                for x in 0..<W {
-                    let dx: Float = (Float(x) + 0.5 - Float(W) / 2) / f, dy: Float = (Float(H) / 2 - Float(y) - 0.5) / f
-                    let d = q.act(SIMD3<Float>(dx, dy, -1)), z: Float = max(0.05, -d.z)
-                    let u: Float = d.x / z * f + Float(W) / 2 - 0.5, v: Float = -d.y / z * f + Float(H) / 2 - 0.5
-                    let cu: Float = max(0, min(Float(W) - 1.01, u)), cv: Float = max(0, min(Float(H) - 1.01, v)), i = Int(cu), j = Int(cv), k = j * W + i
-                    let a: Float = cu - Float(i), c: Float = cv - Float(j)
-                    let top: SIMD3<Float> = src[k] * (1 - a) + src[k + 1] * a, low: SIMD3<Float> = src[k + W] * (1 - a) + src[k + W + 1] * a
-                    b[y * W + x] = top * (1 - c) + low * c
+            DispatchQueue.concurrentPerform(iterations: h) { row in
+                let py = Float(row) + 0.5
+                for col in 0..<w {
+                    let px = Float(col) + 0.5, d = q.act(SIMD3<Float>((px - midX) / f, (midY - py) / f, -1)), z = max(Float(0.05), -d.z)
+                    let u = d.x / z * f + midX - 0.5, v = midY - 0.5 - d.y / z * f
+                    let cu = max(Float(0), min(endX, u)), cv = max(Float(0), min(endY, v)), i = Int(cu), j = Int(cv)
+                    let one = j * w + i, two = one + w, a = SIMD3<Float>(repeating: cu - Float(i)), c = SIMD3<Float>(repeating: cv - Float(j))
+                    let top = simd_mix(src[one], src[one + 1], a), low = simd_mix(src[two], src[two + 1], a)
+                    b[row * w + col] = simd_mix(top, low, c)
                 }
             }
         }
