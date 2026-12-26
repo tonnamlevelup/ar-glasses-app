@@ -79,6 +79,9 @@ final class StereoRenderer: @unchecked Sendable {
         blank = device.makeTexture(descriptor: d); blank?.replace(region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 64), bytesPerRow: 16)
     }
     func change(_ f: (inout Params) -> Void) { lock.lock(); f(&params); lock.unlock() }
+    /// ภาพจาก ARView เป็นสีของจอ P3 (ภาพจาก Canvas รู้เองจากภาพทดสอบ)
+    private var p3 = false
+    func setP3(_ on: Bool) { lock.lock(); p3 = on; lock.unlock() }
 
     /// อัปเดตภาพมือที่วาดทับ seen = เวลาที่กล้องอัลตร้าไวด์เห็นมือ (nil = โหมดกล้อง ARKit)
     func setHands(_ a: HandArt, view: CGSize, distance: Float, seen: Double? = nil) {
@@ -155,7 +158,7 @@ final class StereoRenderer: @unchecked Sendable {
     /// วาดสองตาจากภาพของแอปหนึ่งภาพ depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
     func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, depth: (any MTLTexture)?, card: Card? = nil) {
         var p = g.p, list = g.list; let floor = g.floor, shot = g.shot
-        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late; lock.unlock()
+        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late, vivid = card?.p3 ?? p3; lock.unlock()
         if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดห้องครั้งแรก \(color.width)x\(color.height)") }
         let wide = p.test == 0 && pipeWide != nil ? back : nil // หน้าปรับแว่นเป็นลายเส้นล้วน ไม่ต้องใช้ภาพกล้อง
         guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = b.makeComputeCommandEncoder() else { return }
@@ -163,7 +166,7 @@ final class StereoRenderer: @unchecked Sendable {
         case .bgra8Unorm_srgb, .rgba8Unorm_srgb, .bgr10_xr_srgb, .bgra10_xr_srgb, .rgba16Float, .rg11b10Float: p.encode = 1
         default: p.encode = 0
         }
-        if card?.raw == true { p.encode = 0 }
+        if card?.raw == true { p.encode = 0 } else if vivid, p.encode == 1 { p.encode = 2 }
         p.size = SIMD2(Float(out.texture.width), Float(out.texture.height))
         // หัวหันไปแล้วตั้งแต่ตอนถ่าย หมุนภาพไปดักทิศที่หัวจะอยู่ตอนแสงออกจากจอ (อีกราว 24 ms)
         let now = CACurrentMediaTime(), show = now + 0.024

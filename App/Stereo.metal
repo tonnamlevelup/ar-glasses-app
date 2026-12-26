@@ -10,7 +10,7 @@ struct StereoParams {
     float eyeMM;      // ระยะจากจอถึงเลนส์
     float zoom;
     float ipd;        // ระยะห่างตา (เมตร) 0 = ไม่มีมิติ
-    float encode;     // 1 = ต้นทางเป็นสีเชิงเส้น ต้องแปลงกลับ
+    float encode;     // 1 = ต้นทางเป็นสีเชิงเส้น ต้องแปลงกลับ 2 = เชิงเส้นและเป็นสีของจอ P3
     float hand;       // 1/ระยะมือ, 0 = ไม่มีมือ
     float debug;      // 1 = แสดงความลึก ใช้ตรวจในตัวจำลอง
     int count;        // จำนวนหน้าต่าง
@@ -48,6 +48,9 @@ static int topPlane(constant StereoPlane *planes, int count, float2 t, float eye
     for (int i = 0; i < count; i++) { if (i == skip) continue; float z = hitPlane(planes[i], t, eye, grow, rim); if (z > inv) { inv = z; k = i; } }
     return k;
 }
+static float3 encoded(float3 c) { return select(1.055 * pow(c, 1.0 / 2.4) - 0.055, c * 12.92, c <= 0.0031308); }
+// RealityKit วาดในขอบเขตสีของจอ P3 ส่วนจอของเราเป็น sRGB ถ้าไม่แปลงสีจะซีด (เชิงเส้นทั้งคู่)
+static float3 fromP3(float3 c) { return clamp(float3(dot(c, float3(1.2249, -0.2247, 0.0)), dot(c, float3(-0.0420, 1.0419, 0.0)), dot(c, float3(-0.0197, -0.0786, 1.0979))), 0.0, 1.0); }
 static float inverseDistance(float d, float2 proj) { return clamp((d + proj.x) / max(proj.y, 1e-6), 0.0, 6.0); }
 
 // เฉลี่ยสี่จุดในพื้นที่ของหนึ่งพิกเซล ตัวหนังสือจะเรียบไม่เป็นหยัก
@@ -143,7 +146,8 @@ kernel void stereoWarp(texture2d<float, access::sample> src [[texture(0)]],
     float2 edge = smoothstep(float2(0.0), float2(0.03), uv) * smoothstep(float2(0.0), float2(0.03), 1.0 - uv);
     c *= edge.x * edge.y;
     if (p.debug > 0.5) c = float3(inv / 2.0, inverseDistance(depth.sample(point, uv), p.proj) / 2.0, c.b * 0.3);
-    if (p.encode > 0.5) c = select(1.055 * pow(c, 1.0 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+    if (p.encode > 1.5) c = fromP3(c);
+    if (p.encode > 0.5) c = encoded(c);
     if (p.hand > 0.0) {
         float2 h = p.glue == 1 ? uv : 0.5 + float2(t.x + eye * p.hand, t.y) * k;
         float4 g = hand.sample(smooth, h), gr = hand.sample(smooth, h + red), gb = hand.sample(smooth, h + blue);
@@ -173,7 +177,6 @@ struct StereoRoom {
     int full;         // 1 = อยู่ในฉากเสมือน ของในแอปทึบทั้งจอ
 };
 static float3 turned(float4 a, float4 b, float4 c, float3 v) { return float3(dot(a.xyz, v), dot(b.xyz, v), dot(c.xyz, v)); }
-static float3 encoded(float3 c) { return select(1.055 * pow(c, 1.0 / 2.4) - 0.055, c * 12.92, c <= 0.0031308); }
 // ความทึบของหน้าต่างจากรูปทรงของมันเอง (มุมมน ขอบนุ่มหนึ่งจุด) ไม่ต้องพึ่งช่องโปร่งใสของภาพ ซึ่งบางเครื่องไม่มีให้ -1 = ไม่ใช่แผ่นทึบ
 static float inside(constant StereoPlane &q, float2 t, float eye, float px) {
     if (q.forward.w < 0.5) return -1.0;
@@ -194,7 +197,7 @@ static float2 inward(constant StereoPlane &q, float2 t, float eye, float px) {
 static float4 app(float4 q, float encode, int clear, float body) {
     float top = max(q.r, max(q.g, q.b));
     q.a = body >= 0.0 ? 1.0 : clear == 0 ? clamp(top * 24.0, 0.0, 1.0) : clamp(max(q.a, top), 0.0, 1.0);
-    if (encode > 0.5 && q.a > 0.002) q.rgb = encoded(clamp(q.rgb / q.a, 0.0, 1.0)) * q.a;
+    if (encode > 0.5 && q.a > 0.002) { float3 c = clamp(q.rgb / q.a, 0.0, 1.0); if (encode > 1.5) c = fromP3(c); q.rgb = encoded(c) * q.a; }
     return body >= 0.0 ? q * body : q;
 }
 
@@ -205,7 +208,7 @@ static AppLayer layer(texture2d<float, access::sample> src, constant StereoParam
     AppLayer w; w.u = float3(0.0); w.a = float3(0.0);
     float inv = 0.0, fill = 0.0; bool see = true; float2 k = 1.0 / (2.0 * p.tanHalf);
     int own = topPlane(planes, p.count, t, eye, 0.0, px * 0.5, skip, inv);
-    w.own = own; w.body = m.full == 1 ? 1.0 : own >= 0 ? inside(planes[own], t, eye, px) : -1.0;
+    w.own = own; w.body = own >= 0 ? inside(planes[own], t, eye, px) : -1.0; bool solid = w.body >= 0.0; if (!solid && m.full == 1) w.body = 1.0;
     if (own < 0 && p.ground == 1) inv = hitPlane(planes[p.count], t, eye, 0.0, 0.0);
     if (own < 0 && inv <= 0.0) inv = p.back;
     float2 at = float2(t.x + eye * inv, t.y);
@@ -227,7 +230,7 @@ static AppLayer layer(texture2d<float, access::sample> src, constant StereoParam
         }
     }
     float2 uv = 0.5 + at * k, e = px * 0.3 * k, fr = -0.0058 * p.tint * t * k, fb = 0.0100 * p.tint * t * k;
-    if (w.body >= 0.0 && m.full == 0) uv += inward(planes[own], t, eye, px) * k;
+    if (solid) uv += inward(planes[own], t, eye, px) * k;
     if (!see || (own < 0 && m.full == 0 && src.sample(smooth, uv).a <= 0.0)) return w;
     if (fill != 0.0) { // ส่วนของบานหลังที่บานหน้าบังไว้ ภาพกลางไม่มี ใช้สีเฉลี่ยของข้างๆ ดีกว่าลากตัวหนังสือเป็นเส้น
         float4 sum = float4(0.0); float side = fill > 0.0 ? 1.0 : -1.0;

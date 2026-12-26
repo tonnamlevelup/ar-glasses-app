@@ -4,7 +4,7 @@ cd "$1" || exit 1
 for f in $(grep -rl "targetEnvironment(simulator)" App); do
   perl -0pi -e 's/!targetEnvironment\(simulator\)/!(targetEnvironment(simulator) || targetEnvironment(macCatalyst))/g; s/#if targetEnvironment\(simulator\)/#if targetEnvironment(simulator) || targetEnvironment(macCatalyst)/g' "$f"
 done
-perl -pi -e 's/window\?\.screen\.nativeScale \?\? UIScreen\.main\.nativeScale/CGFloat(1.5)/; s/UIScreen\.main\.nativeScale/CGFloat(1.5)/g' App/Engine.swift App/AppMain.swift App/StereoView.swift
+perl -pi -e 's/window\?\.screen\.nativeScale \?\? UIScreen\.main\.nativeScale/Dump.scale/; s/UIScreen\.main\.nativeScale/Dump.scale/g' App/Engine.swift App/AppMain.swift App/StereoView.swift
 perl -pi -e 's/^(\s*)b\.present\(out\)$/$1Dump.take(b, out.texture, color, "\\(p) LIST \\(list)"); b.present(out)/; s/(e\.setBytes\(&r, length: MemoryLayout<RoomParams>\.stride, index: 2\))/$1; Dump.room = "\\(r)"/' App/StereoView.swift
 perl -pi -e 's/init\(\) \{ Trace\.start\(\) \}/init() { Trace.start(); Dump.start() }/' App/AppMain.swift
 perl -pi -e 's/TARGETED_DEVICE_FAMILY: "1"/TARGETED_DEVICE_FAMILY: "1,2"\n    SUPPORTS_MACCATALYST: "YES"\n    DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: "NO"/; s/UIRequiredDeviceCapabilities: \[arm64\]/UIRequiredDeviceCapabilities: []/' project.yml
@@ -16,6 +16,7 @@ import UIKit
 enum Dump {
     nonisolated(unsafe) static var n = 0, t0 = 0.0
     static let dir = ProcessInfo.processInfo.environment["DUMP"]
+    static let scale = CGFloat(Double(ProcessInfo.processInfo.environment["SCALE"] ?? "1.5") ?? 1.5)
     @MainActor static func start() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 40) { print("DUMP ครบเวลา"); exit(0) }
         NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { x in

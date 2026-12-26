@@ -457,11 +457,16 @@ import Combine
         rescale(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
         stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if !on { later { $0.closeWide() } }
         if on {
-            view.renderCallbacks.postProcess = stereo.renderer.callback()
+            view.renderCallbacks.postProcess = stereo.renderer.callback(); stereo.renderer.setP3(vivid())
             if prefs.look.wide { later { $0.openWide() } }
             Trace.mark("ในแว่นแล้ว"); say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
         } else { view.renderCallbacks.postProcess = nil; dwellDot.isEnabled = false; say("กลับโหมดปกติแล้ว", 3) }
         redraw(.vr); redraw(.settings)
+    }
+    /// ARView วาดด้วยขอบเขตสีของจอ P3 หรือเปล่า ดูจากเลเยอร์ของมันเอง
+    private func vivid() -> Bool {
+        func find(_ l: CALayer) -> CAMetalLayer? { if let m = l as? CAMetalLayer { return m }; for s in l.sublayers ?? [] { if let m = find(s) { return m } }; return nil }
+        let m = find(view.layer), name = m?.colorspace?.name.map { $0 as String } ?? "ไม่ระบุ"; Trace.mark("สีของ ARView \(name) \(m?.pixelFormat.rawValue ?? 0)"); return name.contains("P3")
     }
     /// จอในแว่นมีราว 13 จุดต่อองศา ตัวหนังสือขนาดปกติจึงเล็กไป ขยายหน้าต่างให้ตอนอยู่ในแว่น
     private var bigger: Float { vr ? Float(prefs.look.big) : 1 }
@@ -518,7 +523,7 @@ import Combine
         #if !targetEnvironment(simulator)
         Trace.mark("กว้าง: พัก ARKit"); view.session.pause()
         #endif
-        view.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil
+        view.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil; stereo.renderer.metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         Trace.mark("กว้าง: ย้ายของ"); easel.base.addChild(stand); easel.resize(view.bounds.size, scale: wideScale); easel.place(eye, simd_quatf(angle: -heading, axis: V3(0, 1, 0)), half: wideTan)
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); for (p, m) in hung { pin(p, m) }
         beat.start(lag: prefs.beat); tuneVR(); wire(); Trace.mark("กว้าง: เริ่มวาดเอง"); easel.begin { [weak self] dt in self?.update(dt) }
@@ -542,7 +547,7 @@ import Combine
         guard wideOn else { return }
         if beat.now.sure > 3 { prefs.beat = beat.now.lag }
         wideOn = false; wideEye.listen(nil); stereo.renderer.setRoom(nil); easel?.end(); if easelBad { easel = nil }
-        ground.addChild(stand); listen(); frameTime = 0
+        ground.addChild(stand); listen(); frameTime = 0; stereo.renderer.metal.colorspace = nil
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR()
         wideEye.stop { [weak self] in Task { @MainActor in
             guard let self, !self.wideOn else { return }
@@ -897,7 +902,7 @@ import Combine
     private func addGlobe(_ p: Panel) {
         guard let cg = WorldScene.image("earth", "jpg"), let t = Kit.texture(cg) else { return }
         var m = PhysicallyBasedMaterial(); m.baseColor = .init(tint: .white, texture: .init(t)); m.roughness = 0.75; m.metallic = 0.0
-        m.emissiveColor = .init(color: .white, texture: .init(t)); m.emissiveIntensity = 0.12
+        m.emissiveColor = .init(color: .black, texture: .init(t)); m.emissiveIntensity = 0.35 // สีถูกบวกกับภาพ ไม่ใช่คูณ ถ้าใส่ขาวทั้งลูกจะซีด
         let s = ModelEntity(mesh: .generateSphere(radius: 0.17), materials: [m]); s.position = V3(0, 0.25, 0); s.orientation = simd_quatf(angle: -1.75, axis: V3(0, 1, 0))
         p.body.addChild(s); p.tick = { dt in s.orientation = simd_quatf(angle: dt * 0.22, axis: V3(0, 1, 0)) * s.orientation }
     }
