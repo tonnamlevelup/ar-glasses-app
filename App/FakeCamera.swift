@@ -76,23 +76,19 @@ enum FakeCamera {
     }
     /// ห้องเดิมที่มองจากหัวที่หันไปแล้ว q = ท่าหัว f = ระยะโฟกัสเป็นพิกเซล
     static func turned(_ q: simd_quatf, _ f: Float) -> [SIMD3<Float>] {
-        let src = room, w = W, h = H; var out = src
-        let midX = Float(w) / 2, midY = Float(h) / 2, endX = Float(w) - 1.01, endY = Float(h) - 1.01
-        out.withUnsafeMutableBufferPointer { buf in
-            nonisolated(unsafe) let b = buf
-            DispatchQueue.concurrentPerform(iterations: h) { row in
-                let py = Float(row) + 0.5
-                for col in 0..<w {
-                    let px = Float(col) + 0.5, d = q.act(SIMD3<Float>((px - midX) / f, (midY - py) / f, -1)), z = max(Float(0.05), -d.z)
-                    let u = d.x / z * f + midX - 0.5, v = midY - 0.5 - d.y / z * f
-                    let cu = max(Float(0), min(endX, u)), cv = max(Float(0), min(endY, v)), i = Int(cu), j = Int(cv)
-                    let one = j * w + i, two = one + w, a = SIMD3<Float>(repeating: cu - Float(i)), c = SIMD3<Float>(repeating: cv - Float(j))
-                    let top = simd_mix(src[one], src[one + 1], a), low = simd_mix(src[two], src[two + 1], a)
-                    b[row * w + col] = simd_mix(top, low, c)
-                }
-            }
-        }
+        let w = W, h = H, src = room; var out = [SIMD3<Float>](repeating: .zero, count: w * h)
+        src.withUnsafeBufferPointer { a in out.withUnsafeMutableBufferPointer { b in
+            nonisolated(unsafe) let from = a.baseAddress!, to = b.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: h) { y in for x in 0..<w { to[y * w + x] = look(from, x, y, q, f) } }
+        } }
         return out
+    }
+    @inline(never) private static func look(_ src: UnsafePointer<SIMD3<Float>>, _ x: Int, _ y: Int, _ q: simd_quatf, _ f: Float) -> SIMD3<Float> {
+        let midX = Float(W) / 2, midY = Float(H) / 2, px = Float(x) + 0.5, py = Float(y) + 0.5
+        let d = q.act(SIMD3<Float>((px - midX) / f, (midY - py) / f, -1)), z = max(Float(0.05), -d.z)
+        let u = max(Float(0), min(Float(W) - 1.01, d.x / z * f + midX - 0.5)), v = max(Float(0), min(Float(H) - 1.01, midY - 0.5 - d.y / z * f)), i = Int(u), j = Int(v)
+        let one = j * W + i, two = one + W, a = SIMD3<Float>(repeating: u - Float(i)), c = SIMD3<Float>(repeating: v - Float(j))
+        return simd_mix(simd_mix(src[one], src[one + 1], a), simd_mix(src[two], src[two + 1], a), c)
     }
     /// แปลงเป็นรูปแบบเดียวกับกล้องของ ARKit (แผ่นความสว่าง + แผ่นสี)
     static func buffer(_ img: [SIMD3<Float>]) -> CVPixelBuffer? {
