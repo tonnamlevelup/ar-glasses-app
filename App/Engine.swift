@@ -1372,18 +1372,31 @@ import Combine
                 for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
                 demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
                 let neck = stereo.renderer.neck, eyeCam = wideEye, lens = Float(FakeCamera.W) / 2 / 1.33, begin = CACurrentMediaTime()
-                @Sendable func head(_ t: Double) -> simd_quatf { let s = Float(t - begin); return simd_quatf(angle: 0.12 * sin(1.9 * s), axis: V3(0, 1, 0)) * simd_quatf(angle: 0.05 * sin(1.45 * s), axis: V3(1, 0, 0)) }
-                let stand = simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0)), hold = simd_quatf(angle: -.pi / 2, axis: V3(0, 0, 1))
-                Task.detached(priority: .high) { while !Task.isCancelled { let t = CACurrentMediaTime(), q = stand.inverse * head(t) * hold.inverse; neck.add(t, q, down: q.inverse.act(V3(0, 0, -1)), left: false); try? await Task.sleep(nanoseconds: 9_000_000) } }
+                @Sendable func head(_ t: Double) -> simd_quatf {
+                    let s = Float(t - begin), yaw: Float = 0.12 * sinf(1.9 * s), pitch: Float = 0.05 * sinf(1.45 * s)
+                    let a = simd_quatf(angle: yaw, axis: V3(0, 1, 0)), b = simd_quatf(angle: pitch, axis: V3(1, 0, 0)); return a * b
+                }
+                let stand = simd_quatf(angle: -Float.pi / 2, axis: V3(1, 0, 0)), hold = simd_quatf(angle: -Float.pi / 2, axis: V3(0, 0, 1)), back = stand.inverse, away = hold.inverse
                 Task.detached(priority: .high) {
                     while !Task.isCancelled {
-                        let t = CACurrentMediaTime(), s = t - begin, open = FakeCamera.sideOpen, k = CGFloat(max(0, min(1, 1.5 - abs((s.truncatingRemainder(dividingBy: 3)) - 1.5) * 3)))
-                        let hand = FakeCamera.Hand(shape: HandShapes.mix(open, FakeCamera.sidePinch, k), at: CGPoint(x: 560 + 60 * cos(s * 0.9), y: 470 + 40 * sin(s * 0.7)), size: 120)
-                        if let b = FakeCamera.buffer(FakeCamera.picture([hand], over: FakeCamera.turned(head(t), lens))) { eyeCam.fake(WideEye.Shot(pixel: b, time: t, lens: Lens(fx: lens, fy: lens, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
-                        try? await Task.sleep(nanoseconds: UInt64(max(1, 33 - (CACurrentMediaTime() - t) * 1000)) * 1_000_000)
+                        let t = CACurrentMediaTime(), h = head(t), q: simd_quatf = back * h * away, down: V3 = q.inverse.act(V3(0, 0, -1))
+                        neck.add(t, q, down: down, left: false); try? await Task.sleep(nanoseconds: 9_000_000)
                     }
                 }
-                while true { try? await Task.sleep(nanoseconds: 1_000_000_000); print("HANDS จอ \(Int(fps))/วิ มือ \(hands.filter { $0.state != nil }.count) จีบ \(hands.contains { $0.pinching }) AI \(smart) \(Int(handMs)) ms จังหวะกล้อง \(beat.now)") }
+                Task.detached(priority: .high) {
+                    while !Task.isCancelled {
+                        let t = CACurrentMediaTime(), s: Double = t - begin, beat3: Double = s.truncatingRemainder(dividingBy: 3), near: Double = abs(beat3 - 1.5) * 3
+                        let k: Double = max(0.0, min(1.0, 1.5 - near)), c: Double = cos(s * 0.9), d: Double = sin(s * 0.7), x: Double = 560 + 60 * c, y: Double = 470 + 40 * d
+                        let shape = HandShapes.mix(FakeCamera.sideOpen, FakeCamera.sidePinch, CGFloat(k)), hand = FakeCamera.Hand(shape: shape, at: CGPoint(x: x, y: y), size: 120)
+                        let room = FakeCamera.turned(head(t), lens), img = FakeCamera.picture([hand], over: room), glass = Lens(fx: lens, fy: lens, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2)
+                        if let b = FakeCamera.buffer(img) { eyeCam.fake(WideEye.Shot(pixel: b, time: t, lens: glass, hd: false)) }
+                        let spent: Double = (CACurrentMediaTime() - t) * 1000, rest: Double = max(1, 33 - spent); try? await Task.sleep(nanoseconds: UInt64(rest) * 1_000_000)
+                    }
+                }
+                while true {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000); let seen = hands.filter { $0.state != nil }.count, pinch = hands.contains { $0.pinching }, b = beat.now
+                    print("HANDS จอ \(Int(fps))/วิ มือ \(seen) จีบ \(pinch) AI \(smart) \(Int(handMs)) ms จังหวะกล้อง \(Int(b.lag * 1000)) ms มั่นใจ \(b.sure)")
+                }
             #endif
             case "vrfit1", "vrfit2", "vrfit3": // หน้าปรับแว่นทีละขั้น
                 startFit(); for _ in 1..<(Int(name.suffix(1)) ?? 1) { try? await Task.sleep(nanoseconds: 900_000_000); nextFit() }
