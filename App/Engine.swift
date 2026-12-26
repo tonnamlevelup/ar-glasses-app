@@ -425,9 +425,10 @@ import Combine
     private func grab(_ i: Int, _ p: Panel, _ id: String) {
         tips[i].last = tips[i].touch.at; tips[i].ray = hands[i].state?.tipRay ?? fwd; tips[i].base = p.scale
         if tips[1 - i].drag != .none { tips[i].drag = .off; tips[i].spot = nil; return } // อีกมือลากอยู่
-        if p.bare { tips[i].drag = .scroll; launcher.grab() }
-        else if id == "web" { tips[i].drag = .scroll; web?.grab(at: tips[i].touch.start) }
-        else if id == "scroll" { tips[i].drag = .scroll; script.sync(scriptPos); script.grab() }
+        let t = tips[i].touch, dx = t.at.x - t.start.x, dy = t.at.y - t.start.y // นิ้วไถลมาเท่านี้แล้วกว่าจะรู้ว่าเป็นการลาก
+        if p.bare { tips[i].drag = .scroll; launcher.grab(slip: -dx) }
+        else if id == "web" { tips[i].drag = .scroll; web?.grab(at: t.start, slip: dy) }
+        else if id == "scroll" { tips[i].drag = .scroll; script.sync(scriptPos); script.grab(); script.slip(-dy) }
         else { tips[i].drag = id == "move" ? .move : id == "size" ? .size : .off }
     }
     private func slide(_ i: Int, _ p: Panel, _ time: Double) {

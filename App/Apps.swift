@@ -95,7 +95,7 @@ struct AppItem {
     func close() { if panel.anchor != nil { closing = true; panel.extra = [] } }
 
     // MARK: เลื่อน
-    func grab() { glide.sync(pos); glide.grab(); goal = nil; dragging = true }
+    func grab(slip: CGFloat = 0) { glide.sync(pos); glide.grab(); glide.slip(slip); goal = nil; dragging = true }
     func drag(_ d: CGFloat, _ t: Double) { glide.drag(d, t) }
     /// ปล่อยแล้วไหลไปหยุดตรงช่องพอดี
     func release(_ t: Double) {

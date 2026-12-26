@@ -118,6 +118,8 @@ struct Glide {
     mutating func sync(_ y: CGFloat) { self = Glide(); pos = y; goal = y }
     mutating func grab() { speed = 0; goal = pos; held = true; track = [] }
     mutating func stop() { speed = 0; goal = pos; held = false; track = [] }
+    /// ชดเชยระยะที่นิ้วไถลไปก่อนจะรู้ว่าเป็นการลาก เนื้อหาจะตามมาติดนิ้วพอดี ไม่นับเป็นความเร็ว
+    mutating func slip(_ d: CGFloat) { goal += d }
     mutating func drag(_ d: CGFloat, _ t: Double) { goal += d; track.append((t, goal)); track.removeAll { t - $0.t > 0.3 } }
     /// ความเร็วตอนปล่อยคิดจากช่วงก่อนหน้า ไม่นับช่วงท้ายที่นิ้วกำลังคลาย
     mutating func letGo(_ t: Double) {

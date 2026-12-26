@@ -42,7 +42,7 @@ import UIKit
         var m = UnlitMaterial(); m.color = .init(tint: .white, texture: .init(t)); m.blending = .transparent(opacity: .init(floatLiteral: alpha)); return m
     }
     /// วงแหวนกับเงาของนิ้วบนหน้าต่าง v = (ระยะนิ้วเป็นเมตร, แรงกด 0–1, ทิศของนิ้ว, คลื่นตอนแตะ 0–1)
-    func halo(_ v: SIMD4<Float>) -> RealityKit.Material? { guard var m = haloBase else { return nil }; m.custom.value = v; m.blending = .transparent(opacity: .init(scale: 1)); return m }
+    func halo(_ v: SIMD4<Float>) -> RealityKit.Material? { guard var m = haloBase else { return nil }; m.custom.value = v; m.blending = .transparent(opacity: .init(scale: 1)); if #available(iOS 18.0, *) { m.writesDepth = false }; return m } // แผ่นนี้ใหญ่และเกือบทั้งแผ่นใส ถ้าเขียนความลึกจะเจาะไอคอนข้างๆ เป็นช่องสี่เหลี่ยม
     /// ส่วนหนึ่งของแผ่น ใช้วาดปุ่มที่กำลังจม box = กรอบเป็นสัดส่วนของแผ่น (ซ้าย บน กว้าง สูง)
     func piece(_ t: TextureResource, _ box: SIMD4<Float>) -> RealityKit.Material? { guard var m = pieceBase else { return nil }; m.baseColor.texture = CustomMaterial.Texture(t); m.custom.value = box; return m }
     /// แผ่นทึบ ไม่โปร่งแสง ของที่วางทับจึงเรียงหน้าหลังถูกเสมอ
@@ -51,7 +51,7 @@ import UIKit
         var m = UnlitMaterial(); m.color = .init(tint: .white, texture: .init(t)); m.blending = .transparent(opacity: .init(floatLiteral: 1)); return m
     }
     static func flat(_ c: UIColor, _ alpha: Float) -> RealityKit.Material {
-        var m = UnlitMaterial(color: c); m.blending = .transparent(opacity: .init(floatLiteral: alpha)); return m
+        var m = UnlitMaterial(color: c); m.blending = .transparent(opacity: .init(floatLiteral: alpha)); if #available(iOS 18.0, *) { m.writesDepth = false }; return m
     }
     private static var veils: [Int: RealityKit.Material] = [:]
     /// แผ่นขาวโปร่งสำหรับไฮไลต์ปุ่ม 50 ระดับ เก็บไว้ใช้ซ้ำเพราะความสว่างเปลี่ยนแทบทุกเฟรม

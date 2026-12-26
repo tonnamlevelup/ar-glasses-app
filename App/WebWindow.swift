@@ -157,10 +157,10 @@ import Combine
 
     // MARK: เลื่อน
     /// เริ่มจับ p = จุดบนหน้าต่างที่จับ บางเว็บมีกล่องเลื่อนซ้อนอยู่ข้างใน จึงต้องหาว่าจับโดนกล่องไหน
-    func grab(at p: CGPoint) {
+    func grab(at p: CGPoint, slip: CGFloat = 0) {
         let s = scroller(at: CGPoint(x: (p.x - WebWindow.box.minX) / WebWindow.zoom, y: (p.y - WebWindow.box.minY) / WebWindow.zoom)), t = CACurrentMediaTime()
         if s !== area || !moving { area = s; glide.sync(s.contentOffset.y); path = [(t, glide.pos)]; now?.t = t; before = now }
-        glide.grab(); moving = true; movedAt = t; findPins()
+        glide.grab(); glide.slip(-slip / WebWindow.zoom); moving = true; movedAt = t; findPins()
     }
     /// dy เป็นพอยต์บนหน้าต่าง t = เวลาที่ถ่ายภาพมือ
     func drag(_ dy: CGFloat, _ t: Double) { glide.drag(-dy / WebWindow.zoom, t); wake(2) }

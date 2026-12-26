@@ -77,7 +77,7 @@ void haloSurface(realitykit::surface_parameters params)
     float2 dir = float2(cos(k.z), sin(k.z)), s = q - float2(0.22, -0.38) * k.x * 1000.0;
     float along = clamp(dot(s, dir), 0.0, 75.0), blur = 3.0 + k.x * 190.0;
     float d = length(s - dir * along) - 7.5;
-    float shade = (1.0 - smoothstep(-blur, blur, d)) * 0.55 * pow(1.0 - g, 1.3) * (1.0 - smoothstep(30.0, 75.0, along)) * (1.0 - smoothstep(70.0, 98.0, r));
+    float shade = (1.0 - smoothstep(-blur, blur, d)) * 0.55 * pow(1.0 - g, 1.3) * (1.0 - smoothstep(30.0, 75.0, along)) * (1.0 - smoothstep(70.0, 98.0, r)) * (k.z < 50.0 ? 1.0 : 0.0);
     // วงแหวน: กว้างแล้วหดลงมาพอดีปลายนิ้ว มีขอบเข้มให้เห็นบนหน้าเว็บสีขาว
     float R = mix(9.5, 30.0, pow(g, 0.8)) - k.y * 0.8, w = mix(0.95, 0.6, g) + k.y * 0.55, a = pow(1.0 - g, 0.9);
     float ring = (1.0 - smoothstep(w - soft, w + soft, abs(r - R))) * a, rim = (1.0 - smoothstep(w, w + 1.6, abs(r - R))) * a * 0.45;

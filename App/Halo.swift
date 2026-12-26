@@ -12,12 +12,12 @@ import simd
     /// นิ้วเพิ่งแตะแผ่น
     func hit() { wave = 0 }
     func hide() { quad.isEnabled = false; quad.removeFromParent(); wave = 1; push = 0 }
-    /// at = จุดบนหน้าต่าง turn = ทิศจากปลายนิ้วไปหามือบนหน้าต่าง (เรเดียน แกน y ขึ้น) gap = ระยะนิ้วถึงแผ่น (เมตร)
+    /// at = จุดบนหน้าต่าง turn = ทิศจากปลายนิ้วไปหามือบนหน้าต่าง (เรเดียน แกน y ขึ้น หน้าแอปไม่มีแผ่นรับเงา จึงไม่มีเงานิ้ว) gap = ระยะนิ้วถึงแผ่น (เมตร)
     func show(_ p: Panel, _ at: CGPoint, turn: Float, gap: Float, down: Bool, _ dt: Float) {
         if quad.parent !== p.body { p.body.addChild(quad) }
         wave = min(1, wave + dt / 0.32); push += ((down ? 1 : 0) - push) * (1 - exp(-dt * (down ? 50 : 14)))
         quad.position = p.local(at, z: 0.0042); quad.scale = V3(repeating: 1 / max(0.05, p.scale)); quad.isEnabled = true
-        let v = SIMD4<Float>((max(0, gap) * 500).rounded() / 500, (push * 20).rounded() / 20, (turn * 20).rounded() / 20, (wave * 24).rounded() / 24)
+        let v = SIMD4<Float>((max(0, gap) * 500).rounded() / 500, (push * 20).rounded() / 20, p.bare ? 99 : (turn * 20).rounded() / 20, (wave * 24).rounded() / 24)
         guard v != shown || quad.model?.materials.isEmpty != false, let m = Kit.shared.halo(v) else { return }
         shown = v; quad.model?.materials = [m]
     }
