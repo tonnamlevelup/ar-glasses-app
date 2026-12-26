@@ -5,3 +5,4 @@ Payload/
 App/Info.plist
 .DS_Store
 tools/out/
+__pycache__/

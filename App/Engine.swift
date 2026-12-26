@@ -539,7 +539,7 @@ import Combine
             guard b.wants(s.time), CVPixelBufferLockBaseAddress(s.pixel, .readOnly) == kCVReturnSuccess else { return }
             defer { CVPixelBufferUnlockBaseAddress(s.pixel, .readOnly) }
             guard let y = CVPixelBufferGetBaseAddressOfPlane(s.pixel, 0) else { return }
-            b.feed(UnsafePointer(y.assumingMemoryBound(to: UInt8.self)), width: CVPixelBufferGetWidth(s.pixel), height: CVPixelBufferGetHeight(s.pixel), row: CVPixelBufferGetBytesPerRowOfPlane(s.pixel, 0), time: s.time, flipped: left) { r.neck.turn(from: $0, to: $1) }
+            b.feed(UnsafePointer(y.assumingMemoryBound(to: UInt8.self)), width: CVPixelBufferGetWidth(s.pixel), height: CVPixelBufferGetHeight(s.pixel), row: CVPixelBufferGetBytesPerRowOfPlane(s.pixel, 0), time: s.time, tan: Float(CVPixelBufferGetWidth(s.pixel)) / 2 / s.lens.fx, flipped: left) { r.neck.turn(from: $0, to: $1) }
         }
     }
     /// กลับไปใช้กล้องของ ARKit เริ่มห้องใหม่แล้วเรียงหน้าต่างไว้ตรงหน้า
