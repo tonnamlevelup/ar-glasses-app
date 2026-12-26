@@ -266,7 +266,7 @@ import Combine
     private func drawHands(_ now: Bool = true) {
         guard fit == nil else { return } // แผ่นใสกำลังแสดงคำแนะนำอยู่
         let t = CACurrentMediaTime(); guard now || t - drewAt > 0.026 else { return }; drewAt = t
-        var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand
+        var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand; a.real = wideOn && !a.solid
         a.hands = demoHands ?? hands.compactMap { h in h.state.map { ($0, h.pinching) } }
         a.buttons = palm.buttons; a.alpha = palm.alpha
         if demoHands == nil, !prefs.gaze, let h = logic.state, h.near > 0.55, finger == nil, cursor.isEnabled, let c = cursorAt, let p = project(c) { a.beam = (h.pinch, p, h.size) }
@@ -457,11 +457,16 @@ import Combine
         rescale(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
         stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if !on { later { $0.closeWide() } }
         if on {
-            view.renderCallbacks.postProcess = stereo.renderer.callback()
+            view.renderCallbacks.postProcess = stereo.renderer.callback(); stereo.renderer.setP3(vivid())
             if prefs.look.wide { later { $0.openWide() } }
             Trace.mark("ในแว่นแล้ว"); say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
         } else { view.renderCallbacks.postProcess = nil; dwellDot.isEnabled = false; say("กลับโหมดปกติแล้ว", 3) }
         redraw(.vr); redraw(.settings)
+    }
+    /// ARView วาดด้วยขอบเขตสีของจอ P3 หรือเปล่า ดูจากเลเยอร์ของมันเอง
+    private func vivid() -> Bool {
+        func find(_ l: CALayer) -> CAMetalLayer? { if let m = l as? CAMetalLayer { return m }; for s in l.sublayers ?? [] { if let m = find(s) { return m } }; return nil }
+        let m = find(view.layer), name = m?.colorspace?.name.map { $0 as String } ?? "ไม่ระบุ"; Trace.mark("สีของ ARView \(name) \(m?.pixelFormat.rawValue ?? 0)"); return name.contains("P3")
     }
     /// จอในแว่นมีราว 13 จุดต่อองศา ตัวหนังสือขนาดปกติจึงเล็กไป ขยายหน้าต่างให้ตอนอยู่ในแว่น
     private var bigger: Float { vr ? Float(prefs.look.big) : 1 }
@@ -502,7 +507,7 @@ import Combine
     private func openWide() {
         guard vr, !wideOn else { return }
         func no(_ why: String) { Trace.mark("กว้าง: เปิดไม่ได้ " + why); if !isDemo { say("เปิดกล้องอัลตร้าไวด์ไม่ได้ ใช้กล้องปกติแทน", 6) } }
-        guard !wideEye.dead, !easelBad, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { no("กล้อง \(!wideEye.dead) ตัววาด \(!easelBad)"); return }
+        guard !wideEye.dead || demoWide, !easelBad, WideEye.device != nil || demoWide, stereo.renderer.usableWide else { no("กล้อง \(!wideEye.dead) ตัววาด \(!easelBad)"); return }
         if easel == nil {
             Trace.mark("กว้าง: สร้างตัววาด")
             guard #available(iOS 18.0, *) else { no("ต้องใช้ iOS 18"); return }
@@ -666,10 +671,10 @@ import Combine
         func add(_ e: Entity, _ w: Float, _ h: Float, round: Float = 0, solid: Float = 0) { list.append(plane(e.transformMatrix(relativeTo: nil), w, h, round: round, solid: solid)) }
         for p in panels where p.anchor != nil {
             if p.bare { for x in launcher.planes() { add(x.0, x.1, x.2) }; continue }
-            add(p.body, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barEntity, 0.16, 0.03) }
+            add(p.body, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barEntity, 0.25, 0.04); add(p.cornerEntity, 0.044, 0.044) }
         }
         if cursor.isEnabled, aim == nil, held == nil { add(cursor, 0.03, 0.03) }
-        if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.31, 0.31)) }
+        if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.37 * g.scale, 0.37 * g.scale)) } // ใหญ่กว่าลูกโลกนิดหนึ่ง ถ้าเล็กกว่าจะเห็นรอยผ่า
         let floor = world != nil && !outside ? plane(simd_float4x4(V3(eye.x, floorY, eye.z), simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0))), 80, 80) : nil
         stereo.renderer.setPlanes(list, ground: floor)
         let deep: Int32 = world != nil && !outside || panel(.globe) != nil ? 1 : 0; stereo.renderer.change { $0.scene = deep }
@@ -897,7 +902,7 @@ import Combine
     private func addGlobe(_ p: Panel) {
         guard let cg = WorldScene.image("earth", "jpg"), let t = Kit.texture(cg) else { return }
         var m = PhysicallyBasedMaterial(); m.baseColor = .init(tint: .white, texture: .init(t)); m.roughness = 0.75; m.metallic = 0.0
-        m.emissiveColor = .init(color: .white, texture: .init(t)); m.emissiveIntensity = 0.12
+        m.emissiveColor = .init(color: .black, texture: .init(t)); m.emissiveIntensity = 0.35 // สีถูกบวกกับภาพ ไม่ใช่คูณ ถ้าใส่ขาวทั้งลูกจะซีด
         let s = ModelEntity(mesh: .generateSphere(radius: 0.17), materials: [m]); s.position = V3(0, 0.25, 0); s.orientation = simd_quatf(angle: -1.75, axis: V3(0, 1, 0))
         p.body.addChild(s); p.tick = { dt in s.orientation = simd_quatf(angle: dt * 0.22, axis: V3(0, 1, 0)) * s.orientation }
     }
@@ -1334,6 +1339,41 @@ import Combine
         let s = "MONKEY กด \(n) รอบ หน้าต่างเหลือ \(panels.count) ตำแหน่งพัง \(bad) ค้างนานสุด \(Int(worst * 1000)) ms"; print(s); setVR(false); say(s, 90)
     }
     #endif
+    #if targetEnvironment(simulator)
+    /// หัวหันไปมา กล้องจำลองส่งภาพต่อเนื่อง มีมือขยับและจีบ ห้อง หน้าต่าง และเส้นขอบมือต้องตรงกันตลอด
+    /// แยกฟังก์ชันและปิดการปรับแต่ง เพราะตัวคอมไพล์คิดวนไม่จบถ้ารวมกับลูปใน demo
+    @_optimize(none) private func demoHead() async {
+        view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
+        for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
+        prefs.look.room = 1.2; demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
+        let neck = stereo.renderer.neck, eyeCam = wideEye, lens = Float(FakeCamera.W) / 2 / 1.33, begin = CACurrentMediaTime()
+        @Sendable func head(_ t: Double) -> simd_quatf {
+            let s = Float(t - begin), yaw: Float = 0.12 * sinf(1.9 * s), pitch: Float = 0.05 * sinf(1.45 * s)
+            let a = simd_quatf(angle: yaw, axis: V3(0, 1, 0)), b = simd_quatf(angle: pitch, axis: V3(1, 0, 0)); return a * b
+        }
+        let stand = simd_quatf(angle: -Float.pi / 2, axis: V3(1, 0, 0)), hold = simd_quatf(angle: -Float.pi / 2, axis: V3(0, 0, 1)), back = stand.inverse, away = hold.inverse
+        Task.detached(priority: .high) {
+            while !Task.isCancelled {
+                let t = CACurrentMediaTime(), h = head(t), q: simd_quatf = back * h * away, down: V3 = q.inverse.act(V3(0, 0, -1))
+                neck.add(t, q, down: down, left: false); try? await Task.sleep(nanoseconds: 9_000_000)
+            }
+        }
+        Task.detached(priority: .high) {
+            while !Task.isCancelled {
+                let t = CACurrentMediaTime(), s: Double = t - begin, beat3: Double = s.truncatingRemainder(dividingBy: 3), near: Double = abs(beat3 - 1.5) * 3
+                let k: Double = max(0.0, min(1.0, 1.5 - near)), c: Double = cos(s * 0.9), d: Double = sin(s * 0.7), x: Double = 560 + 60 * c, y: Double = 470 + 40 * d
+                let shape = HandShapes.mix(FakeCamera.sideOpen, FakeCamera.sidePinch, CGFloat(k)), hand = FakeCamera.Hand(shape: shape, at: CGPoint(x: x, y: y), size: 120)
+                let room = FakeCamera.turned(head(t), lens), img = FakeCamera.picture([hand], over: room), glass = Lens(fx: lens, fy: lens, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2)
+                if let b = FakeCamera.buffer(img) { eyeCam.fake(WideEye.Shot(pixel: b, time: t, lens: glass, hd: false)) }
+                let spent: Double = (CACurrentMediaTime() - t) * 1000, rest: Double = max(1, 33 - spent); try? await Task.sleep(nanoseconds: UInt64(rest) * 1_000_000)
+            }
+        }
+        while true {
+            try? await Task.sleep(nanoseconds: 1_000_000_000); let seen = hands.filter { $0.state != nil }.count, pinch = hands.contains { $0.pinching }, b = beat.now
+            print("HANDS จอ \(Int(fps))/วิ มือ \(seen) จีบ \(pinch) AI \(smart) \(Int(handMs)) ms จังหวะกล้อง \(Int(b.lag * 1000)) ms มั่นใจ \(b.sure)")
+        }
+    }
+    #endif
     func demo(_ name: String) {
         setvbuf(stdout, nil, _IONBF, 0)
         let cam = PerspectiveCamera(); cam.camera.fieldOfViewInDegrees = 50; cam.camera.near = 0.02; cam.camera.far = 900
@@ -1350,12 +1390,19 @@ import Combine
             case "vrmenu": openMenu(); setVR(true)
             case "vrset0", "vrset1", "vrset2": vrTab = Int(name.suffix(1)) ?? 0; open(.vr)
             #if targetEnvironment(simulator)
-            case "vrwide": // ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ
+            case "vrwide", "vrglobe", "vrcycle", "vrwmenu", "vrwworld", "vrwweb", "vrwkeys": // กล้องอัลตร้าไวด์: ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ vrcycle = เข้าออกแว่นซ้ำๆ
                 view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
-                for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
-                demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
+                if name == "vrglobe" { open(.globe) } else if name == "vrwweb" { open(.web); web?.go("https://th.wikipedia.org") } else if !name.hasPrefix("vrw") || name == "vrwide" { for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } } }
                 let img = FakeCamera.picture([FakeCamera.Hand(shape: FakeCamera.sideOpen, at: CGPoint(x: 560, y: 480), size: 150)]), f = Float(FakeCamera.W) / 2 / tan(Float(25) * .pi / 180) * 0.75
-                if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                for i in 1...(name == "vrcycle" ? 3 : 1) {
+                    demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 1_500_000_000); wideSince = CACurrentMediaTime() + 999
+                    if let b = FakeCamera.buffer(img) { stereo.renderer.setRoom(WideEye.Shot(pixel: b, time: CACurrentMediaTime(), lens: Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                    if name == "vrwmenu" { openMenu() }; if name == "vrwworld" { enter(0); open(.clock) }; if name == "vrwkeys" { openKeys(.address, text: "ทดสอบ") }
+                    guard name == "vrcycle" else { break }
+                    try? await Task.sleep(nanoseconds: 3_000_000_000); let drawn = stereo.renderer.frames, on = wideOn; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    print("CYCLE \(i) อัลตร้าไวด์ \(on) วาดไป \(drawn) ภาพ ออกแล้ว \(!vr && !wideOn) หน้าต่าง \(panels.filter { $0.anchor != nil }.count)/\(panels.count) อยู่ในฉาก \(panels.filter { $0.root.scene === view.scene }.count)")
+                }
+            case "vrwhand": await demoHead()
             #endif
             case "vrfit1", "vrfit2", "vrfit3": // หน้าปรับแว่นทีละขั้น
                 startFit(); for _ in 1..<(Int(name.suffix(1)) ?? 1) { try? await Task.sleep(nanoseconds: 900_000_000); nextFit() }

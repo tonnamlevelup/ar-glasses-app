@@ -1,15 +1,17 @@
 import simd
 
-/// ภาพทดสอบของตัววาด: แผ่นเทากลางภาพกับจุดขาวมุมขวาบน
+/// ภาพทดสอบของตัววาด: แผ่นเทากลางภาพ จุดขาวมุมขวาบน และช่องแดงในแผ่นเทาค่อนไปซ้ายล่าง
 /// อ่านกลับมาแล้วรู้ว่าเครื่องนี้วาดขึ้นจริงไหม สีออกมาถูกไหม มุมกว้างเท่าที่สั่งไหม และภาพกลับด้านไหม
 struct Card: Sendable, Equatable {
     static let width = 256, height = 192
     /// แผ่นเทากินครึ่งภาพทั้งสองแกน จุดขาวอยู่สามในสี่ของทางไปมุมขวาบน
-    static let share: Float = 0.5, dot: Float = 0.75
+    static let share: Float = 0.5, dot: Float = 0.75, red: Float = -0.25
     /// มุมที่ได้จริงเทียบกับที่สั่ง (tan) ติดลบ = ภาพกลับด้านในแกนนั้น
     var scale = SIMD2<Float>(1, 1)
     /// ตัววาดแปลงสีเป็นของจอมาให้แล้วชั้นหนึ่ง ไม่ต้องแปลงซ้ำ
     var raw = false
+    /// สีออกมาเป็นของจอ P3 (แดงล้วนมีเขียวปน) ต้องแปลงกลับ ไม่อย่างนั้นสีจะซีด
+    var p3 = false
     /// พื้นหลังโปร่งใสจริง
     var clear = true
 
@@ -25,5 +27,7 @@ struct Card: Sendable, Equatable {
         let x = Int(Float(w) * (0.5 + 0.5 * Card.dot / scale.x)), y = Int(Float(h) * (0.5 - 0.5 * Card.dot / scale.y)), l = w - 1 - x, b = h - 1 - y
         let seen = [(at(x, y), Float(1), Float(1)), (at(x, b), 1, -1), (at(l, y), -1, 1), (at(l, b), -1, -1)].max { $0.0 < $1.0 }!
         if seen.0 > 200, seen.0 > grey + 30 { scale *= SIMD2(seen.1, seen.2) } else if strict { return nil }
+        let i = (Int(Float(h) * (0.5 - 0.5 * Card.red / scale.y)) * w + Int(Float(w) * (0.5 + 0.5 * Card.red / scale.x))) * 4, green = Int(px[i + 1])
+        if px[i + 2] > 150, green < 150 { p3 = green > 25 } else if strict { return nil }
     }
 }

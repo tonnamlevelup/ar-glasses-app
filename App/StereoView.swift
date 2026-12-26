@@ -73,19 +73,22 @@ final class StereoRenderer: @unchecked Sendable {
         guard let device, let lib = device.makeDefaultLibrary(), let f = lib.makeFunction(name: "stereoWarp") else { return }
         pipe = try? device.makeComputePipelineState(function: f); probe = device.makeBuffer(length: 16, options: .storageModeShared)
         if let g = lib.makeFunction(name: "stereoWide") { pipeWide = try? device.makeComputePipelineState(function: g) }
-        metal.device = device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = false; metal.maximumDrawableCount = 3; metal.isOpaque = true
+        metal.device = device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = false; metal.maximumDrawableCount = 3; metal.isOpaque = true; metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB) // บอกให้ชัด ระบบจะได้แปลงเป็นสีของจอเอง
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: false); d.usage = .shaderRead
         let deep = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 4, height: 4, mipmapped: false); deep.usage = [.shaderRead, .renderTarget]; deep.storageMode = .private; flatDepth = device.makeTexture(descriptor: deep)
         blank = device.makeTexture(descriptor: d); blank?.replace(region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 64), bytesPerRow: 16)
     }
     func change(_ f: (inout Params) -> Void) { lock.lock(); f(&params); lock.unlock() }
+    /// ภาพจาก ARView เป็นสีของจอ P3 (ภาพจาก Canvas รู้เองจากภาพทดสอบ)
+    private var p3 = false
+    func setP3(_ on: Bool) { lock.lock(); p3 = on; lock.unlock() }
 
     /// อัปเดตภาพมือที่วาดทับ seen = เวลาที่กล้องอัลตร้าไวด์เห็นมือ (nil = โหมดกล้อง ARKit)
     func setHands(_ a: HandArt, view: CGSize, distance: Float, seen: Double? = nil) {
         guard !a.isEmpty, view.width > 1 else { change { $0.hand = 0 }; return }
         if seen != nil { punch(a, view) }
         paint(view, distance, wide: seen == nil ? 800 : 1600) { c in
-            for h in a.hands { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid); c.restoreGState() }
+            for h in a.hands { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid, real: a.real); c.restoreGState() }
             UIGraphicsPushContext(c); a.extras(c); UIGraphicsPopContext()
         }
         lock.lock(); handTime = seen; lock.unlock()
@@ -155,7 +158,7 @@ final class StereoRenderer: @unchecked Sendable {
     /// วาดสองตาจากภาพของแอปหนึ่งภาพ depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
     func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, depth: (any MTLTexture)?, card: Card? = nil) {
         var p = g.p, list = g.list; let floor = g.floor, shot = g.shot
-        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late; lock.unlock()
+        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late, vivid = card?.p3 ?? p3; lock.unlock()
         if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดห้องครั้งแรก \(color.width)x\(color.height)") }
         let wide = p.test == 0 && pipeWide != nil ? back : nil // หน้าปรับแว่นเป็นลายเส้นล้วน ไม่ต้องใช้ภาพกล้อง
         guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = b.makeComputeCommandEncoder() else { return }
@@ -163,7 +166,7 @@ final class StereoRenderer: @unchecked Sendable {
         case .bgra8Unorm_srgb, .rgba8Unorm_srgb, .bgr10_xr_srgb, .bgra10_xr_srgb, .rgba16Float, .rg11b10Float: p.encode = 1
         default: p.encode = 0
         }
-        if card?.raw == true { p.encode = 0 }
+        if card?.raw == true { p.encode = 0 } else if vivid, p.encode == 1 { p.encode = 2 }
         p.size = SIMD2(Float(out.texture.width), Float(out.texture.height))
         // หัวหันไปแล้วตั้งแต่ตอนถ่าย หมุนภาพไปดักทิศที่หัวจะอยู่ตอนแสงออกจากจอ (อีกราว 24 ms)
         let now = CACurrentMediaTime(), show = now + 0.024

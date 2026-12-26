@@ -136,7 +136,8 @@ import Combine
         frames += 1
         if let t = filmTexture, t.width == i.width, t.height == i.height { try? t.replace(withImage: i, options: .init(semantic: .color, mipmapsMode: .allocateAndGenerateAll)) }
         else if let t = Kit.texture(i) { filmTexture = t; film.model = ModelComponent(mesh: film.model?.mesh ?? .generatePlane(width: 0.1, height: 0.1), materials: []); filmRect = .zero }
-        if abs(r.minX - filmRect.minX) + abs(r.minY - filmRect.minY) + abs(r.width - filmRect.width) + abs(r.height - filmRect.height) > 1 {
+        let old = filmRect, x: CGFloat = abs(r.minX - old.minX), y: CGFloat = abs(r.minY - old.minY), w: CGFloat = abs(r.width - old.width), h: CGFloat = abs(r.height - old.height)
+        if x + y + w + h > 1 {
             filmRect = r; let z = Float(WebWindow.zoom) * Panel.unit
             film.model?.mesh = .generatePlane(width: Float(r.width) * z, height: Float(r.height) * z)
         }

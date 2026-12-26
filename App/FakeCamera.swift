@@ -41,8 +41,8 @@ enum FakeCamera {
         return out
     }()
     /// ภาพสีหนึ่งเฟรม
-    static func picture(_ hands: [Hand]) -> [SIMD3<Float>] {
-        var img = room; let skin = SIMD3<Float>(224, 172, 138)
+    static func picture(_ hands: [Hand], over base: [SIMD3<Float>]? = nil) -> [SIMD3<Float>] {
+        var img = base ?? room; let skin = SIMD3<Float>(224, 172, 138)
         for h in hands {
             let p = h.points.map { SIMD2<Float>(Float($0.x), Float($0.y)) }, z = Float(h.size)
             let arm = Rod(a: p[0], b: p[0] + (p[0] - p[9]) * 1.6, ra: z * 0.27, rb: z * 0.33)
@@ -73,6 +73,22 @@ enum FakeCamera {
             }
         }
         return img
+    }
+    /// ห้องเดิมที่มองจากหัวที่หันไปแล้ว q = ท่าหัว f = ระยะโฟกัสเป็นพิกเซล
+    static func turned(_ q: simd_quatf, _ f: Float) -> [SIMD3<Float>] {
+        let w = W, h = H, src = room; var out = [SIMD3<Float>](repeating: .zero, count: w * h)
+        src.withUnsafeBufferPointer { a in out.withUnsafeMutableBufferPointer { b in
+            nonisolated(unsafe) let from = a.baseAddress!, to = b.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: h) { y in for x in 0..<w { to[y * w + x] = look(from, x, y, q, f) } }
+        } }
+        return out
+    }
+    @inline(never) private static func look(_ src: UnsafePointer<SIMD3<Float>>, _ x: Int, _ y: Int, _ q: simd_quatf, _ f: Float) -> SIMD3<Float> {
+        let midX = Float(W) / 2, midY = Float(H) / 2, px = Float(x) + 0.5, py = Float(y) + 0.5
+        let d = q.act(SIMD3<Float>((px - midX) / f, (midY - py) / f, -1)), z = max(Float(0.05), -d.z)
+        let u = max(Float(0), min(Float(W) - 1.01, d.x / z * f + midX - 0.5)), v = max(Float(0), min(Float(H) - 1.01, midY - 0.5 - d.y / z * f)), i = Int(u), j = Int(v)
+        let one = j * W + i, two = one + W, a = SIMD3<Float>(repeating: u - Float(i)), c = SIMD3<Float>(repeating: v - Float(j))
+        return simd_mix(simd_mix(src[one], src[one + 1], a), simd_mix(src[two], src[two + 1], a), c)
     }
     /// แปลงเป็นรูปแบบเดียวกับกล้องของ ARKit (แผ่นความสว่าง + แผ่นสี)
     static func buffer(_ img: [SIMD3<Float>]) -> CVPixelBuffer? {

@@ -49,13 +49,16 @@ import simd
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { throw Fault.noGPU }
         painter = try RealityRenderer(); device = d; queue = q; screen = s
         super.init()
-        painter.cameraSettings.isToneMappingEnabled = false; painter.cameraSettings.antialiasing = .multisample4X; painter.lighting.intensityExponent = 0.6; backdrop(nil)
+        painter.cameraSettings.isToneMappingEnabled = false; painter.cameraSettings.antialiasing = .multisample4X; backdrop(nil)
         base.addChild(camera); camera.camera.near = 0.02; camera.camera.far = 900; camera.camera.fieldOfViewOrientation = .vertical
+        // ตัววาดนี้ไม่มีแสงมาให้เหมือน ARView ของที่ใช้แสง (ลูกโลก) จะดำสนิท จึงติดไฟไว้กับหัว หันไปทางไหนก็สว่างเท่ากัน
+        for (up, side, lux) in [(Float(-0.6), Float(-0.55), Float(1500)), (0.35, 0.8, 700)] { let l = DirectionalLight(); l.light.intensity = lux; l.orientation = simd_quatf(angle: side, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [1, 0, 0]); camera.addChild(l) }
         // ฉากทดสอบ: มุมแนวตั้ง 90 องศา ของอยู่ห่าง 2 เมตร ภาพจึงสูง 4 เมตรพอดี
         let test = Entity(), eye = PerspectiveCamera(), wide = Float(Card.width) / Float(Card.height); eye.camera.fieldOfViewInDegrees = 90; eye.camera.fieldOfViewOrientation = .vertical
         let grey = ModelEntity(mesh: .generatePlane(width: 4 * wide * Card.share, height: 4 * Card.share), materials: [UnlitMaterial(color: UIColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))]); grey.position = [0, 0, -2]
         let dot = ModelEntity(mesh: .generatePlane(width: 0.5, height: 0.5), materials: [UnlitMaterial(color: UIColor(red: 1, green: 1, blue: 1, alpha: 1))]); dot.position = [2 * wide * Card.dot, 2 * Card.dot, -2]
-        for e in [eye, grey, dot] { test.addChild(e) }; painter.entities.append(test); painter.activeCamera = eye
+        let red = ModelEntity(mesh: .generatePlane(width: 0.4, height: 0.4), materials: [UnlitMaterial(color: UIColor(red: 1, green: 0, blue: 0, alpha: 1))]); red.position = [2 * wide * Card.red, 2 * Card.red, -1.99]
+        for e in [eye, grey, dot, red] { test.addChild(e) }; painter.entities.append(test); painter.activeCamera = eye
         for _ in 0..<3 { if let t = texture(Card.width, Card.height), let b = d.makeBuffer(length: Card.width * Card.height * 4, options: .storageModeShared) { tests.append((t, b)) } }
         guard tests.count == 3 else { throw Fault.noGPU }
     }
@@ -83,7 +86,7 @@ import simd
         let dt = last == 0 ? 1.0 / 60 : min(0.1, max(0.001, gap)); last = now; each?(Float(dt))
         guard link != nil, slots.bad == nil, let i = slots.take() else { return } // การ์ดจอยังไม่ว่าง ข้ามเฟรมนี้
         guard let card = slots.card else { attempt(i, dt); return }
-        if !live { live = true; painter.entities.replaceAll([base]); painter.activeCamera = camera; Trace.mark("กว้าง: ลองวาดแล้ว มุม \(card.scale.x) \(card.scale.y) สี \(card.raw ? "แปลงแล้ว" : "ปกติ") พื้น \(card.clear ? "ใส" : "ทึบ") ครั้งที่ \(tries)") }
+        if !live { live = true; painter.entities.replaceAll([base]); painter.activeCamera = camera; Trace.mark("กว้าง: ลองวาดแล้ว มุม \(card.scale.x) \(card.scale.y) สี \(card.raw ? "แปลงแล้ว" : "ปกติ")\(card.p3 ? " P3" : "") พื้น \(card.clear ? "ใส" : "ทึบ") ครั้งที่ \(tries)") }
         guard ring.count == 3 else { slots.give(i); return }
         // เก็บท่าหัวและตำแหน่งหน้าต่างของเฟรมนี้ไว้ด้วยกัน ภาพเสร็จทีหลังจะได้หมุนชดเชยถูก
         var pack = screen.pack(); pack.p.tanHalf = SIMD2(half, half * 0.75) * card.scale

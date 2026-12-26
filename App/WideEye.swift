@@ -38,6 +38,10 @@ final class WideEye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @un
         safe { round += 1; shot = nil }
         work.async { [self] in halt(); DispatchQueue.main.async(execute: done) }
     }
+    #if targetEnvironment(simulator)
+    /// ภาพจากกล้องจำลอง เข้าทางเดียวกับภาพจริง
+    func fake(_ s: Shot) { lock.lock(); shot = s; let tell = onShot; lock.unlock(); tell?(s) }
+    #endif
     /// ภาพล่าสุด ถ้าใหม่กว่าเวลานี้
     func take(after t: Double) -> Shot? { safe { shot.flatMap { $0.time > t ? $0 : nil } } }
     var rate: Double { safe { fps } }

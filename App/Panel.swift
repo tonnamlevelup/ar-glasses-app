@@ -81,7 +81,7 @@ import UIKit
     private var glow2ID: String?, coverLeft: Float = 0
     static let barSize = CGSize(width: 250, height: 40)
     var barRect: CGRect { CGRect(x: size.width / 2 - 125, y: size.height + 9, width: 250, height: 40) }
-    var barEntity: Entity { bar }
+    var barEntity: Entity { bar }; var cornerEntity: Entity { corner }
     /// ซ่อนแถบจับชั่วคราวตอนมีแป้นพิมพ์วางทับอยู่ข้างหน้า
     var chrome = true { didSet { bar.isEnabled = chrome; corner.isEnabled = chrome } }
     private var cornerRect: CGRect { CGRect(x: size.width - 20, y: size.height - 20, width: 44, height: 44) }
