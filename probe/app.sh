@@ -12,7 +12,7 @@ A=$(ls -d "$PWD"/build/Build/Products/Release-maccatalyst/*.app | head -1); mkdi
 make() { rm -rf "/tmp/apps/$1.app"; cp -R "$A" "/tmp/apps/$1.app"; /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.tonnamlevelup.test.$1" "/tmp/apps/$1.app/Contents/Info.plist"; codesign -s - --force --deep "/tmp/apps/$1.app" 2>/dev/null; B="/tmp/apps/$1.app/Contents/MacOS/ARGlasses"; }
 for x in $1; do
   d=${x%@*}; k=1.5; [ "$d" != "$x" ] && k=${x#*@}; [ "$k" = 1.5 ] || N="-x$k"; make $d; : > seen/$d$N.log; echo "เริ่ม $d $(date +%T)"; find ~/Library ~/Documents -maxdepth 4 -name "trace*" -newer "$A" -print -delete 2>/dev/null
-  open -n -F -a "/tmp/apps/$d.app" --env DEMO=$d --env SCALE=$k --env DUMP="$PWD/seen/$d$N" -o "$PWD/seen/$d$N.log" --stderr "$PWD/seen/$d$N.log" & o=$!; sleep $([ $d = vrcycle ] && echo 30 || echo 17); kill $o 2>/dev/null
+  open -n -F -a "/tmp/apps/$d.app" --env DEMO=$d --env SCALE=$k --env EVERY=$([ $d = vrwhand ] && echo 7 || echo 0) --env DUMP="$PWD/seen/$d$N" -o "$PWD/seen/$d$N.log" --stderr "$PWD/seen/$d$N.log" & o=$!; sleep $(case $d in vrcycle|vrwhand) echo 32;; *) echo 17;; esac); kill $o 2>/dev/null
   screencapture -x seen/$d-screen.png & c=$!; sleep 4; kill $c 2>/dev/null
   if pgrep -x ARGlasses >/dev/null; then echo "$d ยังอยู่" >> seen/alive.txt; pkill -TERM -x ARGlasses; sleep 1; pkill -KILL -x ARGlasses; else echo "$d ปิดเอง" >> seen/alive.txt; fi
   send $d

@@ -73,7 +73,7 @@ final class StereoRenderer: @unchecked Sendable {
         guard let device, let lib = device.makeDefaultLibrary(), let f = lib.makeFunction(name: "stereoWarp") else { return }
         pipe = try? device.makeComputePipelineState(function: f); probe = device.makeBuffer(length: 16, options: .storageModeShared)
         if let g = lib.makeFunction(name: "stereoWide") { pipeWide = try? device.makeComputePipelineState(function: g) }
-        metal.device = device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = false; metal.maximumDrawableCount = 3; metal.isOpaque = true
+        metal.device = device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = false; metal.maximumDrawableCount = 3; metal.isOpaque = true; metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB) // บอกให้ชัด ระบบจะได้แปลงเป็นสีของจอเอง
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: false); d.usage = .shaderRead
         let deep = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 4, height: 4, mipmapped: false); deep.usage = [.shaderRead, .renderTarget]; deep.storageMode = .private; flatDepth = device.makeTexture(descriptor: deep)
         blank = device.makeTexture(descriptor: d); blank?.replace(region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 64), bytesPerRow: 16)

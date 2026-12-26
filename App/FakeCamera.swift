@@ -41,8 +41,8 @@ enum FakeCamera {
         return out
     }()
     /// ภาพสีหนึ่งเฟรม
-    static func picture(_ hands: [Hand]) -> [SIMD3<Float>] {
-        var img = room; let skin = SIMD3<Float>(224, 172, 138)
+    static func picture(_ hands: [Hand], over base: [SIMD3<Float>]? = nil) -> [SIMD3<Float>] {
+        var img = base ?? room; let skin = SIMD3<Float>(224, 172, 138)
         for h in hands {
             let p = h.points.map { SIMD2<Float>(Float($0.x), Float($0.y)) }, z = Float(h.size)
             let arm = Rod(a: p[0], b: p[0] + (p[0] - p[9]) * 1.6, ra: z * 0.27, rb: z * 0.33)
@@ -73,6 +73,21 @@ enum FakeCamera {
             }
         }
         return img
+    }
+    /// ห้องเดิมที่มองจากหัวที่หันไปแล้ว q = ท่าหัว f = ระยะโฟกัสเป็นพิกเซล
+    static func turned(_ q: simd_quatf, _ f: Float) -> [SIMD3<Float>] {
+        let src = room; var out = src
+        out.withUnsafeMutableBufferPointer { buf in
+            nonisolated(unsafe) let b = buf
+            DispatchQueue.concurrentPerform(iterations: H) { y in
+                for x in 0..<W {
+                    let d = q.act(SIMD3<Float>((Float(x) + 0.5 - Float(W) / 2) / f, -(Float(y) + 0.5 - Float(H) / 2) / f, -1)), z = max(0.05, -d.z)
+                    let u = max(0, min(Float(W) - 1.01, d.x / z * f + Float(W) / 2 - 0.5)), v = max(0, min(Float(H) - 1.01, -d.y / z * f + Float(H) / 2 - 0.5)), i = Int(u), j = Int(v), a = u - Float(i), c = v - Float(j), k = j * W + i
+                    b[y * W + x] = (src[k] * (1 - a) + src[k + 1] * a) * (1 - c) + (src[k + W] * (1 - a) + src[k + W + 1] * a) * c
+                }
+            }
+        }
+        return out
     }
     /// แปลงเป็นรูปแบบเดียวกับกล้องของ ARKit (แผ่นความสว่าง + แผ่นสี)
     static func buffer(_ img: [SIMD3<Float>]) -> CVPixelBuffer? {

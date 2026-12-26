@@ -16,6 +16,7 @@ import UIKit
 enum Dump {
     nonisolated(unsafe) static var n = 0, t0 = 0.0
     static let dir = ProcessInfo.processInfo.environment["DUMP"]
+    static let every = Int(ProcessInfo.processInfo.environment["EVERY"] ?? "0") ?? 0
     static let scale = CGFloat(Double(ProcessInfo.processInfo.environment["SCALE"] ?? "1.5") ?? 1.5)
     @MainActor static func start() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 40) { print("DUMP ครบเวลา"); exit(0) }
@@ -28,7 +29,7 @@ enum Dump {
         if dir != nil, n + 1 == 90 { print("DUMP P \(what)"); print("DUMP R \(room)"); keep(b, mono, "mono-90", true) }
         guard let dir else { return }; n += 1; let k = n; if k == 1 { t0 = CACurrentMediaTime() }
         if k % 300 == 0 { print("DUMP ภาพที่ \(k) เฉลี่ย \(Int(Double(k) / (CACurrentMediaTime() - t0))) เฟรม/วิ") }
-        guard [1, 20, 90, 240, 480, 900].contains(k) else { return }
+        guard every > 0 ? k > 80 && k % every == 0 && k < 80 + every * 24 : [1, 20, 90, 240, 480, 900].contains(k) else { return }
         keep(b, t, "\(k)", false)
     }
     static func keep(_ b: any MTLCommandBuffer, _ t: any MTLTexture, _ name: String, _ clear: Bool) {

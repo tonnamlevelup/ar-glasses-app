@@ -523,7 +523,7 @@ import Combine
         #if !targetEnvironment(simulator)
         Trace.mark("กว้าง: พัก ARKit"); view.session.pause()
         #endif
-        view.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil; stereo.renderer.metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        view.renderCallbacks.postProcess = nil; sub?.cancel(); sub = nil
         Trace.mark("กว้าง: ย้ายของ"); easel.base.addChild(stand); easel.resize(view.bounds.size, scale: wideScale); easel.place(eye, simd_quatf(angle: -heading, axis: V3(0, 1, 0)), half: wideTan)
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); for (p, m) in hung { pin(p, m) }
         beat.start(lag: prefs.beat); tuneVR(); wire(); Trace.mark("กว้าง: เริ่มวาดเอง"); easel.begin { [weak self] dt in self?.update(dt) }
@@ -547,7 +547,7 @@ import Combine
         guard wideOn else { return }
         if beat.now.sure > 3 { prefs.beat = beat.now.lag }
         wideOn = false; wideEye.listen(nil); stereo.renderer.setRoom(nil); easel?.end(); if easelBad { easel = nil }
-        ground.addChild(stand); listen(); frameTime = 0; stereo.renderer.metal.colorspace = nil
+        ground.addChild(stand); listen(); frameTime = 0
         setBackground(world != nil && !outside ? UIColor(hex: WorldScene.all[max(0, worldIndex)].fog) : nil); feel(vr); tuneVR()
         wideEye.stop { [weak self] in Task { @MainActor in
             guard let self, !self.wideOn else { return }
@@ -1367,6 +1367,23 @@ import Combine
                     try? await Task.sleep(nanoseconds: 3_000_000_000); let drawn = stereo.renderer.frames, on = wideOn; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000)
                     print("CYCLE \(i) อัลตร้าไวด์ \(on) วาดไป \(drawn) ภาพ ออกแล้ว \(!vr && !wideOn) หน้าต่าง \(panels.filter { $0.anchor != nil }.count)/\(panels.count) อยู่ในฉาก \(panels.filter { $0.root.scene === view.scene }.count)")
                 }
+            case "vrwhand": // หัวหันไปมา กล้องจำลองส่งภาพต่อเนื่อง มีมือขยับและจีบ ห้อง หน้าต่าง และเส้นขอบมือต้องตรงกันตลอด
+                view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
+                for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
+                demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
+                let neck = stereo.renderer.neck, eyeCam = wideEye, lens = Float(FakeCamera.W) / 2 / 1.33, begin = CACurrentMediaTime()
+                @Sendable func head(_ t: Double) -> simd_quatf { let s = Float(t - begin); return simd_quatf(angle: 0.12 * sin(1.9 * s), axis: V3(0, 1, 0)) * simd_quatf(angle: 0.05 * sin(1.45 * s), axis: V3(1, 0, 0)) }
+                let stand = simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0)), hold = simd_quatf(angle: -.pi / 2, axis: V3(0, 0, 1))
+                Task.detached(priority: .high) { while !Task.isCancelled { let t = CACurrentMediaTime(), q = stand.inverse * head(t) * hold.inverse; neck.add(t, q, down: q.inverse.act(V3(0, 0, -1)), left: false); try? await Task.sleep(nanoseconds: 9_000_000) } }
+                Task.detached(priority: .high) {
+                    while !Task.isCancelled {
+                        let t = CACurrentMediaTime(), s = t - begin, open = FakeCamera.sideOpen, k = CGFloat(max(0, min(1, 1.5 - abs((s.truncatingRemainder(dividingBy: 3)) - 1.5) * 3)))
+                        let hand = FakeCamera.Hand(shape: HandShapes.mix(open, FakeCamera.sidePinch, k), at: CGPoint(x: 560 + 60 * cos(s * 0.9), y: 470 + 40 * sin(s * 0.7)), size: 120)
+                        if let b = FakeCamera.buffer(FakeCamera.picture([hand], over: FakeCamera.turned(head(t), lens))) { eyeCam.fake(WideEye.Shot(pixel: b, time: t, lens: Lens(fx: lens, fy: lens, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2), hd: false)) }
+                        try? await Task.sleep(nanoseconds: UInt64(max(1, 33 - (CACurrentMediaTime() - t) * 1000)) * 1_000_000)
+                    }
+                }
+                while true { try? await Task.sleep(nanoseconds: 1_000_000_000); print("HANDS จอ \(Int(fps))/วิ มือ \(hands.filter { $0.state != nil }.count) จีบ \(hands.contains { $0.pinching }) AI \(smart) \(Int(handMs)) ms จังหวะกล้อง \(beat.now)") }
             #endif
             case "vrfit1", "vrfit2", "vrfit3": // หน้าปรับแว่นทีละขั้น
                 startFit(); for _ in 1..<(Int(name.suffix(1)) ?? 1) { try? await Task.sleep(nanoseconds: 900_000_000); nextFit() }
