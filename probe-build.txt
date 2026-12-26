@@ -1,0 +1,71 @@
+probe/Canvas.swift:109:106: error: value of type 'StereoRenderer.P' has no member 'ipd'
+107 |         // เก็บท่าหัวและตำแหน่งหน้าต่างของเฟรมนี้ไว้ด้วยกัน ภาพเสร็จทีหลังจะได้หมุนชดเชยถูก
+108 |         var pack = screen.pack(); pack.p.tanHalf = SIMD2(half, half * 0.75) * card.scale
+109 |         let g = pack, t = ring[i], s = slots, o = out, q = queue, r = screen, both = t.count == 2 && g.p.ipd > 0 && g.p.test == 0 && r.roomy, gate = Gate(both ? 2 : 1)
+    |                                                                                                          `- error: value of type 'StereoRenderer.P' has no member 'ipd'
+110 |         func paint(_ k: Int, _ dt: Double) throws {
+111 |             try painter.updateAndRender(deltaTime: dt, cameraOutput: RealityRenderer.CameraOutput(.singleProjection(colorTexture: t[k])), onComplete: { @Sendable _ in
+
+probe/Canvas.swift:109:121: error: value of type 'StereoRenderer.P' has no member 'test'
+107 |         // เก็บท่าหัวและตำแหน่งหน้าต่างของเฟรมนี้ไว้ด้วยกัน ภาพเสร็จทีหลังจะได้หมุนชดเชยถูก
+108 |         var pack = screen.pack(); pack.p.tanHalf = SIMD2(half, half * 0.75) * card.scale
+109 |         let g = pack, t = ring[i], s = slots, o = out, q = queue, r = screen, both = t.count == 2 && g.p.ipd > 0 && g.p.test == 0 && r.roomy, gate = Gate(both ? 2 : 1)
+    |                                                                                                                         `- error: value of type 'StereoRenderer.P' has no member 'test'
+110 |         func paint(_ k: Int, _ dt: Double) throws {
+111 |             try painter.updateAndRender(deltaTime: dt, cameraOutput: RealityRenderer.CameraOutput(.singleProjection(colorTexture: t[k])), onComplete: { @Sendable _ in
+
+probe/Canvas.swift:109:136: error: value of type 'StereoRenderer' has no member 'roomy'
+107 |         // เก็บท่าหัวและตำแหน่งหน้าต่างของเฟรมนี้ไว้ด้วยกัน ภาพเสร็จทีหลังจะได้หมุนชดเชยถูก
+108 |         var pack = screen.pack(); pack.p.tanHalf = SIMD2(half, half * 0.75) * card.scale
+109 |         let g = pack, t = ring[i], s = slots, o = out, q = queue, r = screen, both = t.count == 2 && g.p.ipd > 0 && g.p.test == 0 && r.roomy, gate = Gate(both ? 2 : 1)
+    |                                                                                                                                        `- error: value of type 'StereoRenderer' has no member 'roomy'
+110 |         func paint(_ k: Int, _ dt: Double) throws {
+111 |             try painter.updateAndRender(deltaTime: dt, cameraOutput: RealityRenderer.CameraOutput(.singleProjection(colorTexture: t[k])), onComplete: { @Sendable _ in
+
+probe/Canvas.swift:122:43: error: value of type 'StereoRenderer.P' has no member 'ipd'
+120 |             guard both else { try paint(0, dt); return }
+121 |             // ย้ายกล้องไปที่ตาแต่ละข้างแล้ววาดฉากเดียวกันสองครั้ง เวลาในฉากเดินแค่ครั้งแรก
+122 |             let side = head.turn.act([g.p.ipd / 2, 0, 0]); camera.setPosition(head.at - side, relativeTo: nil); try paint(0, dt)
+    |                                           `- error: value of type 'StereoRenderer.P' has no member 'ipd'
+123 |             camera.setPosition(head.at + side, relativeTo: nil)
+124 |             do { try paint(1, 0) } catch { Trace.mark("สองตา: วาดรอบสองไม่ได้ \(error)"); slots.give(i); cannot = true; pair = false }
+
+probe/Canvas.swift:135:34: warning: capture of 't' with non-Sendable type 'any MTLTexture' in a '@Sendable' closure [#SendableClosureCaptures]
+133 |                 o.async {
+134 |                     guard let b = q.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() else { s.give(i); return }
+135 |                     e.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1), to: back, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4); e.endEncoding()
+    |                                  `- warning: capture of 't' with non-Sendable type 'any MTLTexture' in a '@Sendable' closure [#SendableClosureCaptures]
+136 |                     b.addCompletedHandler { _ in
+137 |                         if let c = Card(back.contents().assumingMemoryBound(to: UInt8.self), w, h, strict: n < 60) { s.pass(c) } else if n > 120 { s.fail("วาดไม่ขึ้น") }
+
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/Metal.framework/Headers/MTLTexture.h:313:11: note: protocol 'MTLTexture' does not conform to the 'Sendable' protocol
+311 |  */
+312 | API_AVAILABLE(macos(10.11), ios(8.0))
+313 | @protocol MTLTexture <MTLResource>
+    |           `- note: protocol 'MTLTexture' does not conform to the 'Sendable' protocol
+314 | 
+315 | /*!
+
+probe/Canvas.swift:1:1: warning: add '@preconcurrency' to suppress 'Sendable'-related warnings from module 'Metal'
+  1 | import Metal
+    | `- warning: add '@preconcurrency' to suppress 'Sendable'-related warnings from module 'Metal'
+  2 | import QuartzCore
+  3 | import RealityKit
+
+probe/Canvas.swift:135:168: warning: capture of 'back' with non-Sendable type 'any MTLBuffer' in a '@Sendable' closure [#SendableClosureCaptures]
+133 |                 o.async {
+134 |                     guard let b = q.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() else { s.give(i); return }
+135 |                     e.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1), to: back, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4); e.endEncoding()
+    |                                                                                                                                                                        `- warning: capture of 'back' with non-Sendable type 'any MTLBuffer' in a '@Sendable' closure [#SendableClosureCaptures]
+136 |                     b.addCompletedHandler { _ in
+137 |                         if let c = Card(back.contents().assumingMemoryBound(to: UInt8.self), w, h, strict: n < 60) { s.pass(c) } else if n > 120 { s.fail("วาดไม่ขึ้น") }
+
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/Metal.framework/Headers/MTLBuffer.h:34:11: note: protocol 'MTLBuffer' does not conform to the 'Sendable' protocol
+ 32 |  */
+ 33 | API_AVAILABLE(macos(10.11), ios(8.0))
+ 34 | @protocol MTLBuffer <MTLResource>
+    |           `- note: protocol 'MTLBuffer' does not conform to the 'Sendable' protocol
+ 35 | 
+ 36 | /*!
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
