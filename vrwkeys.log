@@ -1,0 +1,29 @@
+PROBE การ์ดจอ Apple Paravirtual device ช่องภาพ 0/0 ช่องข้อมูล 0/0 heap ไม่ได้
+PROBE อุดช่องหน่วยความจำของการ์ดจอจำลองแล้ว
+TRACE 493.69 แว่น AR 2.4.0 (9) x86_64 iOS 26.7.3
+DUMP หน้าต่าง (0.0, 0.0, 1024.0, 768.0)
+DUMP หน้าต่าง (0.0, 0.0, 1024.0, 768.0)
+TRACE 497.85 เข้าโหมดแว่น
+TRACE 497.85 สีของ ARView kCGColorSpaceSRGB 81
+TRACE 497.85 ในแว่นแล้ว
+2026-12-26 05:47:57.044 ARGlasses[8622:30047] STEREO color 81 1312x984 depth 260 type 2 P 1.6083801 2.1445067 2.2292137e-05 0.020000447
+TRACE 497.90 วาดสองตาครั้งแรก color 81 1312x984 depth 260 type 2 P 1.6083801 2.1445067 2.2292137e-05 0.020000447
+DUMP บันทึกภาพ 1 1313x648
+TRACE 497.98 กว้าง: สร้างตัววาด
+TRACE 498.01 กว้าง: ถอดหน้าต่าง 0
+TRACE 498.01 กว้าง: ย้ายของ
+TRACE 498.01 กว้าง: เริ่มวาดเอง
+TRACE 498.10 กว้าง: ลองวาดแล้ว มุม 1.0 1.0 สี ปกติ P3 พื้น ใส ครั้งที่ 2
+TRACE 498.62 กว้าง: ครั้งที่ 1 ไม่ได้ ไม่พบกล้อง
+DUMP บันทึกภาพ 20 1313x648
+TRACE 499.04 กว้าง: ครั้งที่ 2 ไม่ได้ ไม่พบกล้อง
+TRACE 499.45 กว้าง: ครั้งที่ 3 ไม่ได้ ไม่พบกล้อง
+TRACE 499.71 กว้าง: วาดห้องครั้งแรก 1312x984
+TRACE 499.86 กว้าง: ครั้งที่ 4 ไม่ได้ ไม่พบกล้อง
+TRACE 500.28 กว้าง: ครั้งที่ 5 ไม่ได้ ไม่พบกล้อง
+DUMP P Params(size: SIMD2<Float>(1313.0, 648.0), tanHalf: SIMD2<Float>(1.33, 0.99750006), proj: SIMD2<Float>(0.0, 0.01), mmPerPx: 0.07791411, lensMM: 60.0, eyeMM: 40.0, zoom: 1.0, ipd: 0.063, encode: 2.0, hand: 0.0, debug: 0.0, count: 4, ground: 0, scene: 0, glue: 1, bend: SIMD2<Float>(0.34, 0.1), lift: 0.0, back: 1.999717, tint: 0.68, crisp: 0.45, turn0: SIMD4<Float>(1.0, 0.0, 0.0, 0.0), turn1: SIMD4<Float>(0.0, 1.0, 0.0, 0.0), turn2: SIMD4<Float>(0.0, 0.0, 1.0, 0.0), test: 0, high: 0.0) LIST [ARGlasses.StereoRenderer.Plane(origin: SIMD4<Float>(0.0, -2.3841858e-07, 1.0467515, 0.41000003), right: SIMD4<Float>(2.4545898, 0.0, 0.0, 0.21000001), up: SIMD4<Float>(0.0, 2.344959, 0.72538054, 0.026), forward: SIMD4<Float>(0.0, 0.7253805, -2.344959, 1.0)), ARGlasses.StereoRenderer.Plane(origin: SIMD4<Float>(0.0, 0.23899984, 1.0467515, 0.125), right: SIMD4<Float>(2.4545898, 0.0, 0.0, 0.02), up: SIMD4<Float>(0.0, 2.344959, 0.72538054, 0.0), forward: SIMD4<Float>(0.0, 0.7253805, -2.344959, 0.0)), ARGlasses.StereoRenderer.Plane(origin: SIMD4<Float>(-0.412, 0.21200013, 1.0467516, 0.022), right: SIMD4<Float>(2.4545898, 0.0, 0.0, 0.022), up: SIMD4<Float>(0.0, 2.344959, 0.72538054, 0.0), forward: SIMD4<Float>(0.0, 0.7253805, -2.344959, 0.0)), ARGlasses.StereoRenderer.Plane(origin: SIMD4<Float>(0.0, 2.3841858e-07, 1.9999999, 0.015), right: SIMD4<Float>(1.4285713, 0.0, 0.0, 0.015), up: SIMD4<Float>(0.0, 1.4285713, 0.0, 0.0), forward: SIMD4<Float>(0.0, 0.0, -1.4285713, 0.0)), ARGlasses.StereoRenderer.Plane(origin: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), right: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), up: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), forward: SIMD4<Float>(0.0, 0.0, 0.0, 0.0))]
+DUMP R RoomParams(cam0: SIMD4<Float>(1.0, 0.0, 0.0, 0.0), cam1: SIMD4<Float>(0.0, 1.0, 0.0, 0.0), cam2: SIMD4<Float>(0.0, 0.0, 1.0, 0.0), han0: SIMD4<Float>(1.0, 0.0, 0.0, 0.0), han1: SIMD4<Float>(0.0, 1.0, 0.0, 0.0), han2: SIMD4<Float>(0.0, 0.0, 1.0, 0.0), k: SIMD2<Float>(0.8041902, 1.0722536), mid: SIMD2<Float>(0.5, 0.5), off: SIMD2<Float>(0.052, 0.016), light: 0.7, fine: 0.0010416667, hd: 0, clear: 1, cut: 0, full: 0, own0: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), own1: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), move: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), pair: 0)
+DUMP บันทึกภาพ mono-90 1312x984
+DUMP บันทึกภาพ 90 1313x648
+DUMP บันทึกภาพ 240 1313x648
+DUMP ภาพที่ 300 เฉลี่ย 23 เฟรม/วิ
