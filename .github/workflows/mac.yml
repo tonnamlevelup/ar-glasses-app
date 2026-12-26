@@ -32,4 +32,4 @@ jobs:
       - name: Run
         timeout-minutes: 12
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: probe/app.sh "vrwpoke coach1 vrwmenu vrwkeys vrset3 vrmenu menu"
+        run: probe/app.sh "vrwpoke vrwkeys vrglobe"

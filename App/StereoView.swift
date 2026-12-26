@@ -69,7 +69,7 @@ final class StereoRenderer: @unchecked Sendable {
         var p = RoomParams(); let W = Float(w), H = Float(h), span = Float(l.span)
         p.k = SIMD2<Float>(s.lens.fx / W, s.lens.fy / H) / span * sign; p.mid = SIMD2<Float>(s.lens.cx / W, s.lens.cy / H)
         p.off = SIMD2<Float>(Float(l.sideX), Float(l.sideY)) / 1000 * sign; p.light = Float(l.light); p.fine = 1 / W; p.hd = s.hd ? 1 : 0
-        let r = Room(luma: y, tone: c, hold: [a, b], time: s.time, p: p); lock.lock(); room = r; past.append(r); if past.count > 4 { past.removeFirst() }; lock.unlock()
+        let r = Room(luma: y, tone: c, hold: [a, b], time: s.time, p: p); lock.lock(); room = r; past.append(r); if past.count > 3 { past.removeFirst() }; lock.unlock()
     }
     var usable: Bool { pipe != nil }
 

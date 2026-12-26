@@ -45,6 +45,8 @@ struct Touch {
         var follow: Float = 0.05, sway: Float = 0.30
         /// นิ้วเลื่อนข้างเกินเท่านี้ = ลาก ช่วงแรกยอมมากกว่า เพราะคนจิ้มจริงนิ้วมักไถลไปราวหนึ่งเซนติเมตร (เมตร)
         var slip: Float = 0.022, still: Float = 0.010
+        /// นิ้วที่กวาดข้ามหน้าแผ่นเร็วกว่านี้คือกำลังยกมือ ไม่ใช่กำลังแตะ (เมตร/วิ)
+        var dash: Float = 0.8
     }
     static var tune = Tune()
 
@@ -83,7 +85,7 @@ struct Touch {
         low = min(low, g)
         if g > 0.010 || g > low + k.again && g > -0.03 { front += Double(dt); if front > 0.028 { armed = true } } else if !armed { front = 0 }
         if g < -0.035 { armed = false; front = 0 }
-        guard armed, ready, side < 1.3, t - upAt > 0.05, gap.ahead(k.lead) <= k.early, v < -0.03 || g < -0.008 else { return nil }
+        guard armed, ready, side < k.dash, t - upAt > 0.05, gap.ahead(k.lead) <= k.early, v < -0.03 || g < -0.008 else { return nil }
         down = true; dragging = false; armed = false; front = 0; downAt = t; start = p; deep = min(0, g); low = deep; return .down
     }
     /// แผ่นถูกเลื่อนไปไกลขึ้น d เมตร

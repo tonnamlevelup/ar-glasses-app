@@ -223,7 +223,7 @@ import Combine
     }
     private func swapHands() {
         if !prefs.hands { prefs.hands = true; prefs.brain = true; prefs.brainTries = 0; wakeBrain() } else if prefs.brain { prefs.brain = false } else { prefs.hands = false }
-        hands.forEach { $0.reset() }; own = OwnHands(); brain.forget(); palm.reset(); dropFingers(); drawHands()
+        hands.forEach { $0.reset() }; own = OwnHands(); brain.forget(); palm.reset(); dropFingers(); drawHands(); if !prefs.hands { panels.filter { $0.close }.forEach { send($0) } }; panels.forEach { dress($0) }
     }
     private var handSystem: String { !prefs.hands ? "ปิด" : !prefs.brain ? "ของ Apple" : brain.phase == .ready ? "AI ใหม่" : brain.phase == .loading ? "กำลังเตรียม" : "ของ Apple" }
     /// มือกำลังทำอะไรที่ต้องไว
@@ -473,6 +473,8 @@ import Combine
     // MARK: หน้าต่างในระยะเอื้อม
     /// บานที่มีปุ่มให้กดจะเปิดมาอยู่ในระยะเอื้อมเลย ส่วนบานที่เอาไว้ดูอยู่ไกลตามเดิม ชี้ค้างไว้แล้วจะลอยเข้ามา
     private static let handy: Set<Kind> = [.web, .settings, .vr, .timer, .script, .worlds, .coach]
+    /// เปิดการแตะไว้ และมีตัวจับมือให้แตะได้จริง
+    private var poking: Bool { prefs.touch && prefs.hands }
     /// ระยะเอื้อม (เมตร): ในแว่น 42 ซม. ตามที่ Meta แนะนำสำหรับการแตะด้วยนิ้ว ตอนถือมือถือใกล้กว่า เพราะแขนต้องอ้อมมือถือไป
     private var arm: Float { armNow ?? Float(prefs.look.reach) / 100 * (vr ? 1 : 0.72) }
     /// ระยะที่เรียนรู้จากแขนคนนี้ในรอบนี้
@@ -534,14 +536,14 @@ import Combine
         let thai: Bool; if case .address = g { thai = false } else { thai = !(text.unicodeScalars.first.map { $0.isASCII } ?? false) }
         let k = Keyboard(goal: g, text: text, thai: thai); keys = k
         // วางใกล้ตัว ต่ำกว่าสายตา เอียงเข้าหาหน้าเหมือนวางบนโต๊ะ เว็บที่อยู่ใกล้ถอยไปก่อน พิมพ์เสร็จแล้วค่อยกลับมา
-        let y = heading, d: Float = prefs.touch ? arm * 0.97 : vr ? 0.55 : 0.6, down = tan(max(-0.6, min(0.2, asin(fwd.y))) - (vr ? 0.30 : 0.20)); k.panel.scale = prefs.touch ? d * (vr ? 1 : 1.2) : vr ? 0.52 : 0.58
+        let y = heading, d: Float = poking ? arm * 0.97 : vr ? 0.55 : 0.6, down = tan(max(-0.6, min(0.2, asin(fwd.y))) - (vr ? 0.30 : 0.20)); k.panel.scale = poking ? d * (vr ? 1 : 1.2) : vr ? 0.52 : 0.58
         if let w = panel(.web) { w.chrome = false; if w.close { send(w); resume = w } }
         dwellFrom = fwd; k.panel.rewind(); pin(k.panel, at: V3(eye.x + sin(y) * d, eye.y + down * d, eye.z - cos(y) * d), tilt: 1)
         say("แตะแป้นด้วยนิ้วได้เลย ใช้ได้สองมือ หรือเล็งแล้วจีบ", 4)
     }
     func closeKeys() { if let k = keys { keys = nil; close(k.panel); comeBack() } }
     /// บานที่หลีกทางให้แป้นพิมพ์หรือหน้าแอป กลับมาอยู่ใกล้มือเหมือนเดิม
-    private func comeBack() { guard let p = resume else { return }; resume = nil; if prefs.touch, p.anchor != nil { bring(p, quiet: true) } }
+    private func comeBack() { guard let p = resume else { return }; resume = nil; if poking, p.anchor != nil { bring(p, quiet: true) } }
     private var repeatAt = 0.0, repeatHand = 0, repeatBy = 0
     /// กดปุ่มที่ใกล้จุดนั้นที่สุด by = 1 จิ้ม, 2 จีบ ถ้าท่าเดียวถูกนับทั้งสองแบบจะพิมพ์แค่ครั้งเดียว
     private func press(_ p: CGPoint, by: Int, _ i: Int, keep: String? = nil) {
@@ -638,7 +640,7 @@ import Combine
             if prefs.look.wide { later { $0.openWide() } }
             Trace.mark("ในแว่นแล้ว"); say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
         } else { view.renderCallbacks.postProcess = nil; dwellDot.isEnabled = false; say("กลับโหมดปกติแล้ว", 3) }
-        if prefs.touch, !leaving { later { if menu, $0.launcher.isOpen { let r = $0.resume; $0.openMenu(); $0.resume = $0.resume ?? r } else { $0.comeBack() } } } // ออกจากกล้องอัลตร้าไวด์: รอห้องใหม่พร้อมก่อน แล้ว found() จัดให้
+        if poking, !leaving { later { if menu, $0.launcher.isOpen { let r = $0.resume; $0.openMenu(); $0.resume = $0.resume ?? r } else { $0.comeBack() } } } // ออกจากกล้องอัลตร้าไวด์: รอห้องใหม่พร้อมก่อน แล้ว found() จัดให้
         redraw(.vr); redraw(.settings)
     }
     /// ARView วาดด้วยขอบเขตสีของจอ P3 หรือเปล่า ดูจากเลเยอร์ของมันเอง
@@ -1009,7 +1011,7 @@ import Combine
         if !panels.contains(where: { $0 === p }) { panels.append(p) }
     }
     /// ปุ่มขวาของแถบ: อยู่ใกล้ = ส่งกลับไปไกล อยู่ไกล = เรียกเข้ามาแตะ
-    private func dress(_ p: Panel) { p.reachIcon = p.close ? "arrow.up.forward" : prefs.touch ? "hand.tap.fill" : "" }
+    private func dress(_ p: Panel) { p.reachIcon = p.close ? "arrow.up.forward" : poking ? "hand.tap.fill" : "" }
     private func pin(_ p: Panel, at pos: V3, tilt: Float = 0.7) { pin(p, simd_float4x4(pos, facing(pos, eye: eye, tilt: tilt))) }
     private func close(_ p: Panel) {
         if resume === p { resume = nil }
@@ -1036,8 +1038,8 @@ import Combine
         let y = heading, d: Float = vr ? 0.8 : max(0.92, 0.36 / max(0.1, halfWidth)), pitch = max(-0.5, min(0.35, asin(fwd.y)))
         if keys != nil { let r = resume; resume = nil; closeKeys(); resume = r }
         if let p = panels.first(where: { $0.close }) { resume = p; send(p) } // บานที่ใกล้มือหลีกทางให้ก่อน
-        launcher.earlier = previous.count; launcher.panel.scale = prefs.touch ? arm / d * 1.06 : 1; launcher.open()
-        pin(launcher.panel, at: prefs.touch ? within(y, pitch) : V3(eye.x + sin(y) * d, eye.y + tan(pitch) * d - 0.01, eye.z - cos(y) * d), tilt: 1)
+        launcher.earlier = previous.count; launcher.panel.scale = poking ? arm / d * 1.06 : 1; launcher.open()
+        pin(launcher.panel, at: poking ? within(y, pitch) : V3(eye.x + sin(y) * d, eye.y + tan(pitch) * d - 0.01, eye.z - cos(y) * d), tilt: 1)
     }
     /// ปิดหน้าแอปโดยไม่ได้เปิดอะไร บานเดิมกลับมาใกล้มือ
     private func dismissMenu() { closeMenu(); comeBack() }
@@ -1089,7 +1091,7 @@ import Combine
     private func show(_ p: Panel, _ dir: Float, from: V3? = nil) {
         let pitch = tan(max(-0.35, min(0.3, asin(fwd.y)))), seen = vr || stage.bounds.width < 10 ? 0.75 : Float(stage.bounds.height / stage.bounds.width)
         // ไกลพอให้เห็นเต็มบานทั้งกว้างและสูง
-        let k = bigger; p.scale = k; p.stay = false; p.home = nil; p.close = prefs.touch && Engine.handy.contains(p.kind); resume = nil
+        let k = bigger; p.scale = k; p.stay = false; p.home = nil; p.close = poking && Engine.handy.contains(p.kind); resume = nil
         let d = min(2.2, max(1.05, Float(p.size.width) * k * Panel.unit * 0.58 / max(0.1, halfWidth), Float(p.size.height + 76) * k * Panel.unit * 0.55 / max(0.1, halfWidth * seen)))
         let at = V3(eye.x + sin(dir) * d, eye.y + pitch * d + 0.024, eye.z - cos(dir) * d)
         if p.close {
@@ -1649,7 +1651,14 @@ import Combine
         await rest(4); note(keys?.text == "hi", "พิมพ์ hi ได้ \(keys?.text ?? "-")")
         openMenu(); for _ in 0..<30 { await frame(eye + V3(0.1, -0.18, -0.28)) }
         await poke(spot(launcher.panel, "app:settings"), shot: "app"); await rest(12)
-        note(panel(.settings)?.close == true && !launcher.isOpen, "แตะไอคอนแอป"); Shot.want = "opened"; print("POKE จบ " + log.joined(separator: " · "))
+        note(panel(.settings)?.close == true && !launcher.isOpen, "แตะไอคอนแอป"); Shot.want = "opened"; await rest(10)
+        // ออกแล้วเข้าแว่นใหม่ทั้งที่กำลังวาดแยกสองตาอยู่
+        for i in 1...2 {
+            let was = easel?.pair == true; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000); let out = !wideOn; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
+            let t0 = CACurrentMediaTime(), n0 = stereo.renderer.frames; while CACurrentMediaTime() - t0 < 8 { await frame(eye + V3(0.08, -0.16, -0.3)) }
+            note(was && out && wideOn && easel?.pair == true && stereo.renderer.frames > n0 + 20, "ออกเข้าแว่นรอบ \(i) วาดต่อได้ \(stereo.renderer.frames - n0) ภาพ แยกสองตา \(easel?.pair == true)")
+        }
+        Shot.want = "again"; print("POKE จบ " + log.joined(separator: " · "))
         while true { await frame(eye + V3(0.08, -0.16, -0.3)) }
     }
     #endif
@@ -1931,7 +1940,7 @@ extension Engine {
     }
 
     // หน้าฝึกใช้มือ
-    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime(), pokeable: prefs.touch); open(.coach) }
+    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime(), pokeable: poking); open(.coach) }
     private func stepCoach(_ now: Double) {
         guard coach != nil else { return }
         let old = coach?.step

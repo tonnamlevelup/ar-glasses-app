@@ -123,7 +123,7 @@ struct AppItem {
             icons[i].grow += (want - c.grow) * k
             let alpha = a * min(1, s * 1.8) * fade
             c.body.isEnabled = alpha > 0.02
-            c.body.position = panel.local(CGPoint(x: x, y: y + 12), z: hot ? 0.014 : 0.002)
+            c.body.position = panel.local(CGPoint(x: x, y: y + 12), z: 0.002 + 0.012 * max(0, min(1, (icons[i].grow - 1) / 0.13))) // ตัวที่เล็งนูนเข้าหาเรา พอนิ้วกดก็จมลงไปกับนิ้ว
             c.body.scale = V3(repeating: max(0.01, (0.72 + 0.28 * a) * (0.45 + 0.55 * pop) * icons[i].grow))
             let key = SIMD2((alpha * 40).rounded() / 40, ((1 - a) * 20).rounded() / 20)
             if key != c.key { icons[i].key = key; c.body.model?.materials = [Kit.shared.icon(t, alpha: key.x, blur: key.y * 3.4)] }
