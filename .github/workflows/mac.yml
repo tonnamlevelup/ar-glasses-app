@@ -25,7 +25,9 @@ jobs:
           set -o pipefail; mkdir -p seen; probe/patch.sh "$PWD"
           which xcodegen || { curl -sSL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/x.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"; }
           xcodegen generate; xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain >/dev/null; date
-          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-Xfrontend -solver-expression-time-threshold=25' build > mac.log 2>&1 || true
+          xcodebuild -project ARGlasses.xcodeproj -scheme ARGlasses -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-Xfrontend -solver-expression-time-threshold=25' build > mac.log 2>&1 & x=$!
+          for i in $(seq 1 60); do kill -0 $x 2>/dev/null || break; sleep 5; done
+          if kill -0 $x 2>/dev/null; then ps -Ao pid,pcpu,time,comm | sort -k2 -rn | head -12 > seen/busy.txt; for q in $(pgrep swift-frontend); do sample $q 2 -file seen/sample-$q.txt >/dev/null 2>&1; done; kill $x; pkill swift-frontend; fi; wait $x || true
           grep -E "error:|BUILD|fatal" mac.log | sed "s#$PWD/##" | sort -u | head -80 | tee seen/build.txt; grep -q "BUILD SUCCEEDED" mac.log || { tail -40 mac.log > seen/build-tail.txt; GH_TOKEN=${{ github.token }} probe/app.sh ""; exit 1; }
       - name: Run
         timeout-minutes: 12
