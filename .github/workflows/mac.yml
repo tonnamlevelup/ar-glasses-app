@@ -1,10 +1,10 @@
-name: Mac check
-on: { push: { branches: [mac-check] } }
+name: Mac 27 check
+on: { push: { branches: [mac27] } }
 permissions: { contents: write }
-concurrency: { group: mac-check, cancel-in-progress: true }
+concurrency: { group: mac27, cancel-in-progress: true }
 jobs:
   small:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -14,9 +14,9 @@ jobs:
         if: always()
         run: |
           cd seen && for f in *.png; do [ -f "$f" ] && sips -Z 1200 "$f" >/dev/null; done; git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -qm "small ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-mac-small
+          git add -A && git commit -qm "small ${GITHUB_SHA::7}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" x:seen-27-small
   app:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

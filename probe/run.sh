@@ -3,7 +3,7 @@
 O=$1; mkdir -p "$O" out; sed -e 's/^import UIKit$/import AppKit/' App/Canvas.swift > probe/Canvas.swift; cp App/Card.swift probe/Card.swift
 xcrun clang -fobjc-arc -O1 -target $(uname -m)-apple-macos15.0 -isysroot "$(xcrun --sdk macosx --show-sdk-path)" -c probe/heap.m -o probe/heap.o > "$O/heap-build.txt" 2>&1 || grep error "$O/heap-build.txt"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target $(uname -m)-apple-macos15.0 -sdk "$(xcrun --sdk macosx --show-sdk-path)" probe/probe.swift probe/Canvas.swift probe/Card.swift probe/heap.o -o probe/run > "$O/probe-build.txt" 2>&1 || { grep error "$O/probe-build.txt"; exit 0; }
-for m in gpu globe canvas; do
+for m in gpu canvas nonar nonar-early globe; do
   ./probe/run $m > "$O/probe-$m.txt" 2>&1 & p=$!; ( sleep 60; kill -9 $p 2>/dev/null ) & w=$!; wait $p; r=$?; kill $w 2>/dev/null; echo "PROBE จบด้วยรหัส $r" >> "$O/probe-$m.txt"; echo "== $m"; grep -a "PROBE\|atal" "$O/probe-$m.txt"
 done
 sysctl -a 2>/dev/null | grep -E "^hw\.|machdep.cpu.brand|kern.hv" > "$O/sysctl.txt"; ioreg -l -w0 2>/dev/null | grep -iE "gpu-core|IOGPU|Paravirt|MetalPlugin" | cut -c1-200 | head -40 > "$O/ioreg.txt"

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.." || exit 1; mkdir -p seen; I=com.tonnamlevelup.arglasses2
 send() {
   ( cd seen || exit; [ -d .git ] || { git init -qb x; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"; echo ".small-*" > .gitignore; }
     for f in *-screen.png; do [ -f "$f" ] && [ ! -f ".small-$f" ] && sips -Z 1700 "$f" >/dev/null 2>&1 && touch ".small-$f"; done
-    git add -A; git commit -qm "app ${GITHUB_SHA::7} $1"; git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" x:seen-mac-app ) 2>&1 | tail -2
+    git add -A; git commit -qm "app ${GITHUB_SHA::7} $1"; git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" x:seen-27-app ) 2>&1 | tail -2
 }
 send build
 A=$(ls -d "$PWD"/build/Build/Products/Release-maccatalyst/*.app | head -1); mkdir -p /tmp/apps
