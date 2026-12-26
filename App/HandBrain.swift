@@ -23,13 +23,6 @@ final class DepthMap {
         guard v.count >= least else { return nil }
         v.sort(); return v[v.count / 2]
     }
-    /// เอาค่าใกล้สุดในบริเวณเล็กๆ เพราะขอบนิ้วมักปนกับฉากหลัง
-    func near(_ p: CGPoint) -> Float? {
-        let x = Int(p.x * CGFloat(w)), y = Int(p.y * CGFloat(h)); var v: [Float] = []
-        for j in max(0, y - 3)..<max(0, min(h, y + 4)) { for i in max(0, x - 3)..<max(0, min(w, x + 4)) { let z = at(i, j); if z > 0.08, z < 1.5 { v.append(z) } } }
-        guard v.count >= 5 else { return nil }
-        v.sort(); return v[v.count / 5]
-    }
 }
 
 /// ตัวจับมือใหม่: โมเดลหาฝ่ามือกับโมเดล 21 จุด (MediaPipe ของ Google แปลงเป็น Core ML) ทำงานบน Neural Engine ในเครื่อง
@@ -39,6 +32,8 @@ final class HandBrain: HandNets {
         let pixel: CVPixelBuffer, depth: CVPixelBuffer?, time: TimeInterval, lens: Lens
         /// กล้องถูกถือกลับหัว (จอหันไปอีกด้าน)
         let flipped: Bool, display: CGAffineTransform, view: CGSize, pose: Pose
+        /// ภาพกล้องถูกขยายกี่เท่าก่อนขึ้นจอ
+        var zoom: CGFloat = 1
         func onScreen(_ p: CGPoint) -> CGPoint { let s = p.applying(display); return CGPoint(x: s.x * view.width, y: s.y * view.height) }
     }
     /// ข้อมูลไว้บอกผู้ใช้ว่าทำไมจับมือไม่ได้
@@ -143,8 +138,39 @@ final class HandBrain: HandNets {
             let w = h.marks.world, b = max(0.01, HandSpace.bone(w)), deep = simd_distance(w[4], w[8]) / b
             // กางมือแค่ไหน วัดในสามมิติ มือเอียงก็ยังรู้ว่ากาง (ฝ่ามือกางจริงวัดได้ 2.4–2.9 กำมือไม่เกิน 1.6)
             let spread = min(simd_distance(w[8], w[0]) / 2.2, simd_distance(w[12], w[0]) / 2.25, simd_distance(w[16], w[0]) / 2.0) / b
-            return HandRaw(points: pts, right: abs(h.right - 0.5) < 0.08 ? nil : h.right > 0.5, time: f.time, tipDepth: h.joints.count == 21 ? h.joints[8].z : nil, pose: f.pose, far: h.far, id: h.id, deep: CGFloat(deep), spread: CGFloat(spread))
+            return HandRaw(points: pts, right: abs(h.right - 0.5) < 0.08 ? nil : h.right > 0.5, time: f.time, pose: f.pose, far: h.far, id: h.id, deep: CGFloat(deep), spread: CGFloat(spread), scale: tracker.scale, zoom: f.zoom,
+                           elbow: f.depth == nil ? forearm(h.marks, h.id).map { f.onScreen(CGPoint(x: CGFloat($0.x) / CGFloat(W), y: CGFloat($0.y) / CGFloat(H))) } : nil)
         }
+    }
+    private var bends: [Int: Float] = [:]
+    /// ท่อนแขนทอดไปทางไหนในภาพ: ลอง 19 มุมรอบข้อมือ เลือกทางที่สีเหมือนข้อมือต่อเนื่องไป งอข้อมือแล้วรูปแขนที่เจาะหน้าต่างจะไม่ผิดทาง คืนจุดที่เลยข้อมือไปหนึ่งฝ่ามือ
+    private func forearm(_ m: Marks, _ id: Int) -> SIMD2<Float>? {
+        guard let s = planes else { return nil }
+        let w = m.at(0), v = w - m.at(9), z = m.size, l = max(simd_length(v), z * 0.8), u0 = v / max(1, simd_length(v))
+        func look(_ p: SIMD2<Float>) -> V3? {
+            let x = Int(p.x), y = Int(p.y); guard x >= 2, y >= 2, x < s.width - 2, y < s.height - 2 else { return nil }
+            let e = s.c + (y / 2) * s.cRow + (x / 2) * 2, a = Int(s.y[y * s.yRow + x]) + Int(s.y[(y - 2) * s.yRow + x]) + Int(s.y[(y + 2) * s.yRow + x]) + Int(s.y[y * s.yRow + x - 2]) + Int(s.y[y * s.yRow + x + 2])
+            return V3(Float(a) / 1275, Float(e[0]) / 255, Float(e[1]) / 255)
+        }
+        func mid(_ a: [Float]) -> Float { a.sorted()[a.count / 2] }
+        var skin: [V3] = []; let n0 = SIMD2<Float>(-u0.y, u0.x)
+        for r: Float in [0.02, -0.1, -0.22, -0.36] { for o: Float in [-0.1, 0, 0.1] { if let q = look(w + u0 * (r * l) + n0 * (o * z)) { skin.append(q) } } }
+        guard skin.count >= 6 else { return nil }
+        let c = V3(mid(skin.map { $0.x }), mid(skin.map { $0.y }), mid(skin.map { $0.z })), wide = 0.016 + 1.5 * mid(skin.map { hypot($0.y - c.y, $0.z - c.z) }), last = bends[id]
+        var best: Float = -9, turn: Float = 0
+        for k in -9...9 {
+            let a = Float(k) * 0.157, u = SIMD2<Float>(u0.x * cos(a) - u0.y * sin(a), u0.x * sin(a) + u0.y * cos(a)), n = SIMD2<Float>(-u.y, u.x); var sum: Float = 0, count: Float = 0
+            for r: Float in [0.5, 0.8, 1.15, 1.55, 2.0] { for o: Float in [-0.16, 0, 0.16] {
+                guard let q = look(w + u * (r * l) + n * (o * z)) else { continue }
+                let e = hypot(q.y - c.y, q.z - c.z) / wide, d = (q.x - c.x) / 0.3; sum += exp(-e * e - d * d); count += 1
+            } }
+            guard count >= 5 else { continue }
+            var score = sum / count - abs(a) * 0.115; if let t = last { score -= abs(a - t) * 0.08 }
+            if score > best { best = score; turn = a }
+        }
+        if best < 0 { turn = 0 }
+        let t = last.map { $0 + (turn - $0) * 0.35 } ?? turn; if bends.count > 6 { bends = [:] }; bends[id] = t
+        return w + SIMD2<Float>(u0.x * cos(t) - u0.y * sin(t), u0.x * sin(t) + u0.y * cos(t)) * l
     }
 
     // MARK: สิ่งที่ตัวติดตามเรียกใช้

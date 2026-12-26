@@ -4,6 +4,9 @@ import CoreVideo
 import UIKit
 import simd
 
+/// ฉากทดสอบขอให้เก็บภาพเฟรมถัดไปในชื่อนี้ (ใช้ตอนรันบน Mac ดู tools/mac)
+enum Shot { nonisolated(unsafe) static var want: String? }
+
 enum HandShapes {
     typealias Shape = [(CGFloat, CGFloat)]
     static let open: Shape = [(0.18, 1), (-0.2, 0.8), (-0.42, 0.55), (-0.55, 0.3), (-0.68, 0.1), (-0.24, 0.06), (-0.38, -0.2), (-0.45, -0.38), (-0.5, -0.52), (0, 0), (-0.03, -0.36), (-0.05, -0.56), (-0.06, -0.72), (0.2, 0.04), (0.2, -0.28), (0.2, -0.46), (0.2, -0.6), (0.38, 0.14), (0.42, -0.08), (0.44, -0.22), (0.46, -0.34)]

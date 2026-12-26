@@ -4,16 +4,41 @@ import simd
 
 /// มือหนึ่งข้างที่ระบบหาเจอในภาพหนึ่งภาพ
 struct HandRaw {
-    let points: [CGPoint]; let right: Bool?; let time: TimeInterval; var tipDepth: Float? = nil; var pose: Pose? = nil
+    var points: [CGPoint]; let right: Bool?; let time: TimeInterval; var pose: Pose? = nil
     /// ระยะของฝ่ามือกับท่อนแขน (เมตร) ใช้แยกว่าเป็นมือเราหรือมือคนอื่น
     var far: Float? = nil, arm: Float? = nil
     /// ความมั่นใจของแต่ละข้อ 0–1 (ว่าง = ไม่รู้)
     var sure: [Float] = []
     /// จากตัวจับมือ AI: หมายเลขมือที่ตามอยู่ ระยะปลายนิ้วโป้งกับนิ้วชี้ในสามมิติ (เท่าของกระดูกฝ่ามือ) และกางมือแค่ไหน (1 = กางเต็ม)
     var id: Int? = nil, deep: CGFloat? = nil, spread: CGFloat? = nil
+    /// มือคนนี้ใหญ่กว่าคนทั่วไปกี่เท่า (เรียนรู้จากเครื่องวัดระยะ) และภาพถูกขยายมากี่เท่าก่อนขึ้นจอ
+    var scale: Float = 1, zoom: CGFloat = 1
+    /// จุดบนท่อนแขนถัดจากข้อมือ หาจากสีผิวในภาพ (ว่าง = เดาว่าแขนต่อตรงจากมือ)
+    var elbow: CGPoint? = nil
+    /// ระยะที่อ่านไว้แล้ว (ก่อนจุดบนมือจะถูกเลื่อน)
+    var gauge: (tip: Float, palm: Float, rough: Float)? = nil
+    /// ระยะตามแกนกล้องของปลายนิ้วชี้กับฝ่ามือ (เมตร) อ่านจากรูปมือในภาพ
+    func reach() -> (tip: Float, palm: Float, rough: Float)? {
+        let p = pose ?? Pose(), f = p.fx * zoom; guard let r = HandReach.shared.read(points, mid: p.mid, fx: f) else { return nil }
+        func flat(_ q: CGPoint) -> Float { let x = Float((q.x - p.mid.x) / f), y = Float((q.y - p.mid.y) / f); return scale / (1 + x * x + y * y).squareRoot() }
+        let m = CGPoint(x: (points[0].x + points[9].x) / 2, y: (points[0].y + points[9].y) / 2); return (r.tip * flat(points[8]), r.palm * flat(m), r.rough * scale)
+    }
     /// เห็นชัดพอจะเริ่มตามมือใหม่ไหม มือที่ตามอยู่แล้วเห็นไม่ชัดก็ยังตามต่อได้
     var clear: Bool { sure.count < 21 || sure.reduce(0, +) / 21 > 0.38 && sure[4] > 0.15 && sure[8] > 0.15 }
     static func size(_ p: [CGPoint]) -> CGFloat { max(1, max(hypot(p[0].x - p[9].x, p[0].y - p[9].y), hypot(p[5].x - p[17].x, p[5].y - p[17].y) * 1.5)) }
+}
+
+/// มือจริงในภาพกล้องเป็นแผ่นเรียบเอียงได้ในอวกาศ: 1/ระยะ ของแต่ละจุดในภาพ = c.x + c.y·ขวา + c.z·ล่าง (หน่วย tan รอบแกนสายตา)
+/// ใช้วางภาพมือให้ตาสองข้างเห็นลึกตามจริง และให้ตำแหน่งนิ้วตรงกับที่ตาเห็น
+struct Sheet {
+    var c = SIMD3<Float>(1, 0, 0)
+    func at(_ p: SIMD2<Float>) -> Float { c.x + c.y * p.x + c.z * p.y }
+    /// ผ่านปลายนิ้วกับฝ่ามือ (ทิศจากกล้อง กับ 1/ระยะ) นิ้วที่ชี้ตรงออกไปจนซ้อนกับฝ่ามือในภาพ จะไม่ทำให้แผ่นเอียงจนเพี้ยน
+    init(tip: SIMD2<Float>, _ a: Float, palm: SIMD2<Float>, _ b: Float) { let d = tip - palm, k = d * ((a - b) / (d.x * d.x + d.y * d.y + 0.006)); c = SIMD3(a - (k.x * tip.x + k.y * tip.y), k.x, k.y) }
+    /// ทิศจากกล้อง -> ทิศจากตา เมื่อเลนส์กล้องเยื้องจากตา off เมตร
+    func seen(_ u: SIMD2<Float>, _ off: SIMD2<Float>) -> SIMD2<Float> { u - off * at(u) }
+    /// แผ่นเดียวกันในทิศที่ตามอง
+    func eyed(_ off: SIMD2<Float>) -> Sheet { var s = self; s.c /= max(0.3, 1 - c.y * off.x - c.z * off.y); return s }
 }
 
 /// คัดเฉพาะมือของคนที่ถือเครื่องหรือใส่แว่นอยู่ ไม่เอามือคนที่ยืนข้างหน้า
@@ -67,15 +92,23 @@ final class HandLogic {
     struct State {
         var raw: [CGPoint]; var points: [CGPoint]; var size: CGFloat; var near: CGFloat // 0–1 ใกล้จีบแค่ไหน
         var cursor: CGPoint; var pinch: CGPoint; var tip: CGPoint; var pointing: Bool; var palm: Bool; var menu: CGFloat; var time: TimeInterval
-        var tipDepth: Float? = nil; var reaching = false
+        /// ระยะตามแกนกล้องของปลายนิ้วชี้กับฝ่ามือในภาพนี้ (เมตร ยังไม่กรอง) ค่านี้หยาบแค่ไหน และนิ้วชี้เหยียดพอจะแตะไหม
+        var tipZ: Float = 0.45, palmZ: Float = 0.4, rough: Float = 0; var reaching = false
+        /// จุดบนท่อนแขน และความเร็วปลายนิ้วในห้อง (tan/วิ ขวาและล่างเป็นบวก)
+        var elbow: CGPoint? = nil, flow = SIMD2<Float>(0, 0)
+        /// จุดที่เลยข้อมือไปทางแขน k เท่าของฝ่ามือ
+        func sleeve(_ k: CGFloat) -> CGPoint {
+            let a = elbow.map { CGPoint(x: $0.x - raw[0].x, y: $0.y - raw[0].y) } ?? CGPoint(x: raw[0].x - raw[9].x, y: raw[0].y - raw[9].y), l = max(1, hypot(a.x, a.y)), n = max(hypot(raw[0].x - raw[9].x, raw[0].y - raw[9].y), size * 0.8) * k / l
+            return CGPoint(x: points[0].x + a.x * n, y: points[0].y + a.y * n)
+        }
         /// เวลาที่ถ่ายภาพ ท่ากล้องตอนนั้น ทิศของปลายนิ้วในห้อง และจุดจับสำหรับเลื่อน (คิดจากข้อนิ้ว จึงไม่ขยับเวลานิ้วหุบหรือคลาย)
         var stamp: TimeInterval = 0; var pose = Pose(); var tipRay = V3(0, 0, -1); var grip = CGPoint.zero
         /// นิ้วเหยียดออก (ใช้คู่กับหงายฝ่ามือ)
         var open = false
         /// ทิศที่มือเล็งในห้องจริง และระยะฝ่ามือจากกล้อง (เมตร)
         var aim = V3(0, 0, -1), far: Float = 0.4
-        /// ระยะปลายนิ้วชี้ที่คาดจากท่ามือ (เมตร) และความเร็วมือ (หน่วยมุม/วิ)
-        var reach: Float = 0.45, speed: CGFloat = 0
+        /// ความเร็วมือ (หน่วยมุม/วิ)
+        var speed: CGFloat = 0
         /// คะแนนจีบของภาพนี้ (บวก = จีบ) และระยะนิ้วโป้งกับนิ้วชี้เทียบขนาดมือ ใช้ในหน้าฝึกใช้มือ
         var score: CGFloat = -6, gap: CGFloat = 1
     }
@@ -100,13 +133,13 @@ final class HandLogic {
     /// กำลังเลื่อนเนื้อหา: ใช้ข้อนิ้วเป็นหลัก เริ่มขยับไวกว่าการย้ายหน้าต่าง
     var fine = false
     private var tipX = Smooth(), tipY = Smooth(), gripX = Smooth(), gripY = Smooth(), gripStart = CGPoint.zero
-    private var tipFar: Float?, sizeFar: Float?, sizeOff: Float = 0, lost = 0.0, odd = 0.0, jumpAt = 0.0, openAt = 0.0
+    private var sizeFar: Float?, jumpAt = 0.0, openAt = 0.0
 
     func reset() {
         if pinching { pinching = false; onUp?(true) }
         state = nil; seen = 0; proof = 0; palmT = 0; side = 0; ready = false; menuAt = 0; menuDone = false; first = true; ext = SIMD4(); gapS = 1; gaps = []
         pts = [(Smooth, Smooth)](repeating: (Smooth(), Smooth()), count: 21); ax = Smooth(); ay = Smooth(); dx = Smooth(); dy = Smooth()
-        tipX = Smooth(); tipY = Smooth(); gripX = Smooth(); gripY = Smooth(); tipFar = nil; sizeFar = nil; sizeOff = 0; lost = 0; odd = 0; jumpAt = 0; openAt = 0; fine = false
+        tipX = Smooth(); tipY = Smooth(); gripX = Smooth(); gripY = Smooth(); sizeFar = nil; jumpAt = 0; openAt = 0; fine = false
     }
     /// now = นาฬิกาเดียวกับเวลาของภาพ เรียกหนึ่งครั้งต่อภาพ แม้ไม่เจอมือ
     func feed(_ r: HandRaw?, now: Double, view: CGSize, sens: CGFloat) {
@@ -153,19 +186,14 @@ final class HandLogic {
         let cursor = CGPoint(x: min(view.width - 6, max(6, sx)), y: min(box.maxY - 6, max(box.minY + 6, sy)))
         // จุดที่ใช้เล็ง ชี้ และเลื่อน กรองในมุมของห้องจริง หัวขยับจึงไม่พาจุดไปด้วย
         let pose = r.pose ?? Pose(mid: CGPoint(x: view.width / 2, y: view.height / 2))
-        let ca = pose.steady(cursor), ta = pose.steady(p[8]), ga = pose.steady(CGPoint(x: (p[5].x + p[9].x) / 2, y: (p[5].y + p[9].y) / 2))
+        // ปลายสุดของนิ้วอยู่เลยจุดที่ตัวจับมือบอกไปอีกราว 6 มม. ตามแนวนิ้ว
+        let ca = pose.steady(cursor), ta = pose.steady(CGPoint(x: p[8].x + (p[8].x - p[7].x) * 0.25, y: p[8].y + (p[8].y - p[7].y) * 0.25)), ga = pose.steady(CGPoint(x: (p[5].x + p[9].x) / 2, y: (p[5].y + p[9].y) / 2))
         ax.step(ax.on ? Pose.wrap(ca.x, near: ax.v) : ca.x, dt, 1.2 * hold, 0.014 * hold); ay.step(ca.y, dt, 1.2 * hold, 0.014 * hold)
         tipX.step(tipX.on ? Pose.wrap(ta.x, near: tipX.v) : ta.x, dt, 2.4, 0.04); tipY.step(ta.y, dt, 2.4, 0.04)
         gripX.step(gripX.on ? Pose.wrap(ga.x, near: gripX.v) : ga.x, dt, 1.8, 0.03); gripY.step(ga.y, dt, 1.8, 0.03)
 
-        // ระยะปลายนิ้ว: ใช้ค่าที่ iPhone วัดเมื่อเข้ากันได้กับขนาดมือ ถ้าหายไปนานค่อยใช้ขนาดมือที่เทียบกันไว้แล้วแทน จึงไม่กระโดดตอนสลับ
-        let own = r.id != nil ? r.far : nil, far = min(1.2, max(0.12, own ?? Float(pose.fx / size) * HandLogic.length * exp(net.scale))), fs = sizeFar.map { $0 + (far - $0) * mix(0.25) } ?? far; sizeFar = fs
-        let guess = fs + max(-0.03, min(0.11, net.lift * HandLogic.length))
-        if let z = r.tipDepth, abs(z - guess) < 0.16 + guess * 0.25 {
-            if let v = tipFar, abs(z - v) > 0.2 { odd += Double(dt); if odd > 0.12 { tipFar = z; odd = 0 } }
-            else { odd = 0; if let v = tipFar { tipFar = v + (z - v) * mix(0.45) } else { tipFar = z } }
-            lost = 0; sizeOff += ((tipFar ?? z) - guess - sizeOff) * mix(0.1)
-        } else if let v = tipFar { lost += Double(dt); if lost > 0.14 { tipFar = v + (guess + sizeOff - v) * mix(0.3) } }
+        // ระยะฝ่ามือสำหรับการหยิบและย้าย ส่วนปลายนิ้วส่งค่าดิบให้ตัวจับการแตะกรองเอง
+        let deep3 = r.gauge ?? r.reach() ?? (tip: 0.45, palm: 0.4, rough: 0), far = min(1.2, max(0.12, r.id != nil ? r.far ?? deep3.palm : deep3.palm)), fs = sizeFar.map { $0 + (far - $0) * mix(0.25) } ?? far; sizeFar = fs
 
         // หงายฝ่ามือ: ซ้ายหรือขวาให้หลายภาพช่วยกันลงคะแนน ภาพเดียวที่อ่านสลับข้างจึงไม่มีผล
         if let k = r.right { side = max(-12, min(12, side + (k ? 1 : -1) * beat)) }
@@ -179,8 +207,8 @@ final class HandLogic {
         var s = State(raw: p, points: pts.map { CGPoint(x: $0.0.v + $0.0.s * 0.03, y: $0.1.v + $0.1.s * 0.03) }, size: size, near: near, cursor: cursor, pinch: CGPoint(x: mx, y: my), tip: CGPoint(x: pts[8].0.v, y: pts[8].1.v),
                       pointing: gapS > 0.36 && gap > 0.34 && (ext[0] > 0.4 && ext[1] < 0 && ext[2] < 0 || D(8, 0) / size > 1.5 && curled), palm: palm, menu: 0, time: now)
         s.reaching = ext[0] > 0 || D(8, 0) / size > 1.2; s.open = D(8, 0) / size > 1.45 && D(12, 0) / size > 1.5 && D(16, 0) / size > 1.4 || ext[0] > 1 && ext[1] > 1 && ext[2] > 1 || (r.spread ?? 0) > 0.95
-        s.tipDepth = tipFar; s.stamp = r.time; s.pose = pose; s.tipRay = Pose.ray(CGPoint(x: tipX.v, y: tipY.v)); s.grip = CGPoint(x: gripX.v, y: gripY.v)
-        s.aim = Pose.ray(CGPoint(x: ax.v, y: ay.v)); s.far = fs; s.reach = guess; s.speed = hypot(gripX.s, gripY.s); s.score = z; s.gap = gapS
+        s.tipZ = deep3.tip; s.palmZ = deep3.palm; s.rough = deep3.rough; s.stamp = r.time; s.pose = pose; s.tipRay = Pose.ray(CGPoint(x: tipX.v, y: tipY.v)); s.grip = CGPoint(x: gripX.v, y: gripY.v)
+        s.aim = Pose.ray(CGPoint(x: ax.v, y: ay.v)); s.far = fs; s.speed = hypot(gripX.s, gripY.s); s.elbow = r.elbow; s.flow = SIMD2(Float(tipX.s / Pose.k), Float(tipY.s / Pose.k)); s.score = z; s.gap = gapS
         defer { state = s }
         guard seen > 0.09 else { return }
         if proof < tune.ready { ready = true }

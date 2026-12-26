@@ -19,7 +19,7 @@ enum Dump {
     static let every = Int(ProcessInfo.processInfo.environment["EVERY"] ?? "0") ?? 0
     static let scale = CGFloat(Double(ProcessInfo.processInfo.environment["SCALE"] ?? "1.5") ?? 1.5)
     @MainActor static func start() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 40) { print("DUMP ครบเวลา"); exit(0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Double(ProcessInfo.processInfo.environment["LIMIT"] ?? "40") ?? 40)) { print("DUMP ครบเวลา"); exit(0) }
         NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { x in
             MainActor.assumeIsolated { guard let s = x.object as? UIWindowScene else { return }; let z = CGSize(width: 874, height: 402 + 28); s.sizeRestrictions?.minimumSize = z; s.sizeRestrictions?.maximumSize = z; print("DUMP หน้าต่าง \(s.coordinateSpace.bounds)") }
         }
@@ -27,7 +27,8 @@ enum Dump {
     nonisolated(unsafe) static var room = "-"
     static func take(_ b: any MTLCommandBuffer, _ t: any MTLTexture, _ mono: any MTLTexture, _ what: String) {
         if dir != nil, n + 1 == 90 { print("DUMP P \(what)"); print("DUMP R \(room)"); keep(b, mono, "mono-90", true) }
-        guard let dir else { return }; n += 1; let k = n; if k == 1 { t0 = CACurrentMediaTime() }
+        if dir != nil, let w = Shot.want { Shot.want = nil; keep(b, t, w, false) } // ฉากทดสอบขอภาพตรงจังหวะนี้
+        guard dir != nil else { return }; n += 1; let k = n; if k == 1 { t0 = CACurrentMediaTime() }
         if k % 300 == 0 { print("DUMP ภาพที่ \(k) เฉลี่ย \(Int(Double(k) / (CACurrentMediaTime() - t0))) เฟรม/วิ") }
         guard every > 0 ? k > 80 && k % every == 0 && k < 80 + every * 24 : [1, 20, 90, 240, 480, 900].contains(k) else { return }
         keep(b, t, "\(k)", false)
