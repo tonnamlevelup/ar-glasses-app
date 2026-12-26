@@ -88,7 +88,7 @@ final class StereoRenderer: @unchecked Sendable {
         guard !a.isEmpty, view.width > 1 else { change { $0.hand = 0 }; return }
         if seen != nil { punch(a, view) }
         paint(view, distance, wide: seen == nil ? 800 : 1600) { c in
-            for h in a.hands { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid); c.restoreGState() }
+            for h in a.hands { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid, real: a.real); c.restoreGState() }
             UIGraphicsPushContext(c); a.extras(c); UIGraphicsPopContext()
         }
         lock.lock(); handTime = seen; lock.unlock()

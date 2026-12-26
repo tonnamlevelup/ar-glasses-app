@@ -266,7 +266,7 @@ import Combine
     private func drawHands(_ now: Bool = true) {
         guard fit == nil else { return } // แผ่นใสกำลังแสดงคำแนะนำอยู่
         let t = CACurrentMediaTime(); guard now || t - drewAt > 0.026 else { return }; drewAt = t
-        var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand
+        var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand; a.real = wideOn && !a.solid
         a.hands = demoHands ?? hands.compactMap { h in h.state.map { ($0, h.pinching) } }
         a.buttons = palm.buttons; a.alpha = palm.alpha
         if demoHands == nil, !prefs.gaze, let h = logic.state, h.near > 0.55, finger == nil, cursor.isEnabled, let c = cursorAt, let p = project(c) { a.beam = (h.pinch, p, h.size) }
@@ -1345,7 +1345,7 @@ import Combine
     @_optimize(none) private func demoHead() async {
         view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
         for (k, x, y, z) in [(Kind.script, Float(-0.12), Float(1.5), Float(-1.2)), (.clock, 0.3, 1.3, -0.75)] { let p = Panel(kind: k, size: k.size) { [weak self] b in self?.draw(b, k) }; pin(p, at: V3(x, y, z)); if k == .script { layoutScript() } }
-        demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
+        prefs.look.room = 1.2; demoWide = true; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
         let neck = stereo.renderer.neck, eyeCam = wideEye, lens = Float(FakeCamera.W) / 2 / 1.33, begin = CACurrentMediaTime()
         @Sendable func head(_ t: Double) -> simd_quatf {
             let s = Float(t - begin), yaw: Float = 0.12 * sinf(1.9 * s), pitch: Float = 0.05 * sinf(1.45 * s)

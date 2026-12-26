@@ -8,6 +8,8 @@ struct HandArt {
     var beam: (from: CGPoint, to: CGPoint, size: CGFloat)?
     /// มองไม่เห็นมือจริง (อยู่ในฉากเสมือนและเครื่องตัดรูปมือไม่ได้) ต้องวาดทึบ
     var solid = false
+    /// เห็นมือจริงชัดเต็มๆ จากกล้องอัลตร้าไวด์อยู่แล้ว ใช้แค่เส้นบางๆ ไม่ทาทับ มือจะได้ไม่หมอง
+    var real = false
     var isEmpty: Bool { hands.isEmpty && (buttons.isEmpty || alpha <= 0.01) && beam == nil }
 
     private static let fingers = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]
@@ -16,8 +18,8 @@ struct HandArt {
         var r = CGRect(origin: h.points[0], size: .zero); for p in h.points { r = r.union(CGRect(origin: p, size: .zero)) }
         return r.insetBy(dx: -h.size * 0.45, dy: -h.size * 0.45).integral
     }
-    static func hand(_ c: CGContext, _ h: HandLogic.State, _ pinching: Bool, solid: Bool) {
-        let p = h.points, z = h.size, rim = max(2.6, z * 0.026)
+    static func hand(_ c: CGContext, _ h: HandLogic.State, _ pinching: Bool, solid: Bool, real: Bool = false) {
+        let p = h.points, z = h.size, rim = max(2.6, z * 0.026) * (real ? 0.8 : 1)
         c.saveGState(); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setLineCap(.round); c.setLineJoin(.round)
         func ink(_ u: UIColor) { c.setFillColor(u.cgColor); c.setStrokeColor(u.cgColor) }
         func finger(_ n: Int, _ add: CGFloat, tipOnly: Bool = false) {
@@ -29,7 +31,7 @@ struct HandArt {
             c.setLineWidth(z * 0.22 + add); c.move(to: p[0]); for i in [1, 5, 9, 13, 17] { c.addLine(to: p[i]) }; c.closePath(); c.drawPath(using: .fillStroke)
             c.setLineWidth(z * 0.52 + add); c.move(to: CGPoint(x: p[0].x + (p[9].x - p[0].x) * 0.15, y: p[0].y + (p[9].y - p[0].y) * 0.15)); c.addLine(to: CGPoint(x: p[0].x * 1.5 - p[9].x * 0.5, y: p[0].y * 1.5 - p[9].y * 0.5)); c.strokePath()
         }
-        let white = UIColor(white: 1, alpha: 0.92), fill = solid ? UIColor(hex: 0x2C313D, 0.95) : UIColor(hex: 0x14161D, 0.42)
+        let white = UIColor(white: 1, alpha: real ? 0.72 : 0.92), fill = solid ? UIColor(hex: 0x2C313D, 0.95) : UIColor(hex: 0x14161D, real ? 0.06 : 0.42)
         ink(white); palm(rim); for n in 0..<5 { finger(n, rim) }
         c.setBlendMode(.copy); ink(fill); palm(0); for n in 0..<5 { finger(n, 0) }
         // นิ้วที่งอพาดทับฝ่ามือ มีเส้นขอบของตัวเอง
