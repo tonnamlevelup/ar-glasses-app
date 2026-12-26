@@ -81,9 +81,13 @@ enum FakeCamera {
             nonisolated(unsafe) let b = buf
             DispatchQueue.concurrentPerform(iterations: H) { y in
                 for x in 0..<W {
-                    let d = q.act(SIMD3<Float>((Float(x) + 0.5 - Float(W) / 2) / f, -(Float(y) + 0.5 - Float(H) / 2) / f, -1)), z = max(0.05, -d.z)
-                    let u = max(0, min(Float(W) - 1.01, d.x / z * f + Float(W) / 2 - 0.5)), v = max(0, min(Float(H) - 1.01, -d.y / z * f + Float(H) / 2 - 0.5)), i = Int(u), j = Int(v), a = u - Float(i), c = v - Float(j), k = j * W + i
-                    b[y * W + x] = (src[k] * (1 - a) + src[k + 1] * a) * (1 - c) + (src[k + W] * (1 - a) + src[k + W + 1] * a) * c
+                    let dx: Float = (Float(x) + 0.5 - Float(W) / 2) / f, dy: Float = (Float(H) / 2 - Float(y) - 0.5) / f
+                    let d = q.act(SIMD3<Float>(dx, dy, -1)), z: Float = max(0.05, -d.z)
+                    let u: Float = d.x / z * f + Float(W) / 2 - 0.5, v: Float = -d.y / z * f + Float(H) / 2 - 0.5
+                    let cu: Float = max(0, min(Float(W) - 1.01, u)), cv: Float = max(0, min(Float(H) - 1.01, v)), i = Int(cu), j = Int(cv), k = j * W + i
+                    let a: Float = cu - Float(i), c: Float = cv - Float(j)
+                    let top: SIMD3<Float> = src[k] * (1 - a) + src[k + 1] * a, low: SIMD3<Float> = src[k + W] * (1 - a) + src[k + W + 1] * a
+                    b[y * W + x] = top * (1 - c) + low * c
                 }
             }
         }
