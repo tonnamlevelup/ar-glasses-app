@@ -109,7 +109,7 @@ final class StereoRenderer: @unchecked Sendable {
         guard n > 8, let c = CGContext(data: nil, width: w, height: n, bitsPerComponent: 8, bytesPerRow: w * 4, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         c.translateBy(x: 0, y: CGFloat(n)); c.scaleBy(x: k, y: -k); c.setBlendMode(.plusLighter)
         func ink(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(colorSpace: rgb, components: [r, g, b, 1]) ?? UIColor.black.cgColor }
-        if !a.solid { for (i, h) in a.hands.prefix(2).enumerated() { HandArt.shape(c, h.state, i == 0 ? ink(1, 0, 0) : ink(0, 1, 0)); if a.seat(i) != nil { HandArt.shape(c, h.state, ink(0, 0, 1), grow: 1.32) } } }
+        if !a.solid { for (i, h) in a.hands.prefix(2).enumerated() { HandArt.shape(c, h.state, i == 0 ? ink(1, 0, 0) : ink(0, 1, 0)); if a.seat(i) != nil { HandArt.shape(c, h.state, ink(0, 0, 1), grow: 1.5) } } }
         lock.lock(); defer { lock.unlock() }
         if masks.first.map({ $0.height != n }) ?? true {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: n, mipmapped: false); d.usage = .shaderRead

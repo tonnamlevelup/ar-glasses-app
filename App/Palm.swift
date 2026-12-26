@@ -61,7 +61,10 @@ struct HandArt {
         c.setLineWidth(z * 0.25 * grow); c.move(to: p[0]); for i in [1, 5, 9, 13, 17] { c.addLine(to: p[i]) }; c.closePath(); c.drawPath(using: .fillStroke)
         // ข้อมือกลมๆ แล้วต่อด้วยท่อนแขนไปทางที่แขนอยู่จริง
         let r = z * 0.29 * grow, k = CGPoint(x: p[0].x + (p[9].x - p[0].x) * 0.12, y: p[0].y + (p[9].y - p[0].y) * 0.12); c.fillEllipse(in: CGRect(x: k.x - r, y: k.y - r, width: r * 2, height: r * 2))
-        c.setLineWidth(z * 0.60 * grow); c.move(to: h.sleeve(0.12)); c.addLine(to: h.sleeve(3.2)); c.strokePath()
+        // แขนยิ่งใกล้ตัวยิ่งดูกว้าง รูปที่ใช้ลบแขนออกจากห้องต้องกว้างกว่าแขนจริงพอ ไม่อย่างนั้นจะเหลือเศษสีผิวข้างแขน
+        let a = h.sleeve(0.12), b = h.sleeve(3.2), l = max(1, hypot(b.x - a.x, b.y - a.y)), nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l, ra = z * 0.30 * grow, rb = z * (grow > 1 ? 0.80 : 0.40)
+        c.move(to: CGPoint(x: a.x + nx * ra, y: a.y + ny * ra)); c.addLine(to: CGPoint(x: b.x + nx * rb, y: b.y + ny * rb)); c.addLine(to: CGPoint(x: b.x - nx * rb, y: b.y - ny * rb)); c.addLine(to: CGPoint(x: a.x - nx * ra, y: a.y - ny * ra)); c.closePath(); c.fillPath()
+        c.fillEllipse(in: CGRect(x: a.x - ra, y: a.y - ra, width: ra * 2, height: ra * 2))
     }
     private static var icons: [String: UIImage] = [:]
     static func trim() { icons = [:] }
