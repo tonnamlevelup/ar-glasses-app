@@ -109,6 +109,7 @@ import Combine
         c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Trace.mark("เปิดอยู่"); Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true; self?.wideSince = CACurrentMediaTime() } }
         // รุ่นก่อน 2.3.4 ล้มตอนเข้าโหมดนี้แล้วปิดไว้ให้เอง รุ่นนี้วาดคนละวิธี จึงเปิดกลับให้หนึ่งครั้ง ถ้ารุ่นนี้ล้มเองค่อยปิด จะได้ไม่ล้มซ้ำ
         if prefs.wideTry < 4 { prefs.wideTry = 4; prefs.look.wide = true } else if Trace.wideFell { prefs.look.wide = false }
+        if Trace.pairFell { prefs.pair = false }
         run(reset: false); wakeBrain()
     }
     /// เดินเฟรมตามจังหวะของ ARView (ตอนใช้กล้องอัลตร้าไวด์ easel เดินให้แทน)
@@ -140,15 +141,15 @@ import Combine
         if let c = carrying { carry(c, dt) }
         look()
         holdDelete()
-        for p in panels { p.hover = nil; p.hover2 = nil; p.pressed = false }
-        if let k = keys, let f = tips[1 - active].hit, f.panel === k.panel { k.panel.hover2 = f.spot?.id }
+        for p in panels { p.hover = nil; p.hover2 = nil; p.pressed = false; p.pressed2 = false; p.heat = 1; p.heat2 = 1 }
         if let a = held ?? aim, let s = a.spot, carrying == nil { a.panel.hover = s.id; a.panel.pressed = held != nil }
+        lightFingers(dt); recess()
         launcher.step(dt); followMenu(dt)
-        panels.forEach { $0.animate(dt) }
+        let home = launcher.isOpen; for p in panels { p.away = home && !p.bare && p.kind != .keys && p !== carrying; p.animate(dt) }
         scrollScript(dt)
         if let w = web, let p = panel(.web), !wantTyping {
             let d = p.root.position(relativeTo: nil) - eye, front = simd_dot(p.root.orientation(relativeTo: nil).act(V3(0, 0, 1)), d) < 0
-            w.tick(dt, visible: front && simd_dot(simd_normalize(d), fwd) > 0.55, slow: Double(heat + 1), calm: keys != nil, live: live)
+            w.tick(dt, visible: front && !p.away && simd_dot(simd_normalize(d), fwd) > 0.55, slow: Double(heat + 1), calm: keys != nil, live: live)
         }
         placeLive()
         stepWorld(dt); stepShade()
@@ -172,7 +173,17 @@ import Combine
         if planes, haveFloor, readyAt > 0, now - readyAt > 25, lostAt == 0 { planes = false; run(reset: false) }
         // กลับมาแล้วหาห้องเดิมไม่เจอนานเกินไป: เริ่มห้องใหม่ให้เอง แล้วเรียงหน้าต่างไว้ตรงหน้า
         if lostAt > 0, now - lostAt > 9 { say("หาห้องเดิมไม่เจอ เริ่มห้องใหม่ให้แล้ว", 5); restartRoom() }
-        sharpen()
+        sharpen(); pairUp(now)
+    }
+    /// วาดหน้าต่างแยกให้ตาแต่ละข้าง เริ่มหลังกล้องเดินนิ่งแล้ว ถ้าเครื่องร้อนหรือวาดไม่ทันจะกลับไปวาดภาพเดียวเอง
+    private var pairAt = 0.0, pairSlow = 0, pairFine = false
+    private func pairUp(_ now: Double) {
+        guard wideOn, let e = easel else { pairAt = 0; pairSlow = 0; return }
+        let want = wideFine && prefs.pair && prefs.look.deep && heat == 0 && pairSlow < 4
+        if want != e.pair { if want, pairAt == 0 { Trace.mark("สองตา: เริ่ม") }; e.pair = want; pairAt = want ? now : 0; return }
+        guard e.pair else { return }
+        if !pairFine, now - pairAt > 5 { pairFine = true; Trace.mark("สองตา: ใช้ได้") }
+        if !isDemo, now - pairAt > 3 { pairSlow = fps < 44 ? pairSlow + 1 : 0; if pairSlow == 4 { Trace.mark("สองตา: วาดไม่ทัน \(Int(fps))/วิ") } }
     }
     private func feedCamera() {
         if wideOn { feedWide(); return }
@@ -188,7 +199,7 @@ import Combine
             if smart {
                 let k = f.camera.intrinsics, lens = Lens(fx: k.columns.0.x, fy: k.columns.1.y, cx: k.columns.2.x, cy: k.columns.2.y)
                 if brain.feed(HandBrain.Frame(pixel: f.capturedImage, depth: f.estimatedDepthData, time: f.timestamp, lens: lens, flipped: o == .landscapeLeft, display: d, view: size, pose: p)) { lastFind = now }
-            } else if finder.feed(f.capturedImage, depth: f.estimatedDepthData, time: f.timestamp, orientation: o, display: d, view: size) { lastFind = now; sentPose = p }
+            } else if finder.feed(f.capturedImage, depth: f.estimatedDepthData, time: f.timestamp, orientation: o, display: d, view: size) { lastFind = now; sentPose = p; sentZoom = 1 }
         }
         if !ready, case .normal = f.camera.trackingState { ready = true; readyAt = now; begin() }
         watch(f)
@@ -212,15 +223,15 @@ import Combine
     }
     private func swapHands() {
         if !prefs.hands { prefs.hands = true; prefs.brain = true; prefs.brainTries = 0; wakeBrain() } else if prefs.brain { prefs.brain = false } else { prefs.hands = false }
-        hands.forEach { $0.reset() }; own = OwnHands(); brain.forget(); palm.reset(); dropFinger(0); dropFinger(1); drawHands()
+        hands.forEach { $0.reset() }; own = OwnHands(); brain.forget(); palm.reset(); dropFingers(); drawHands(); if !prefs.hands { panels.filter { $0.close }.forEach { send($0) } }; panels.forEach { dress($0) }
     }
     private var handSystem: String { !prefs.hands ? "ปิด" : !prefs.brain ? "ของ Apple" : brain.phase == .ready ? "AI ใหม่" : brain.phase == .loading ? "กำลังเตรียม" : "ของ Apple" }
     /// มือกำลังทำอะไรที่ต้องไว
-    private var active60: Bool { keys != nil || palm.host != nil || zoomer != nil || hands.contains { h in h.pinching || h.state.map { $0.near > 0.3 || $0.pointing || $0.speed > 110 } ?? false } }
+    private var active60: Bool { keys != nil || palm.host != nil || zoomer != nil || panels.contains { $0.close } || hands.contains { h in h.pinching || h.state.map { $0.near > 0.3 || $0.pointing || $0.speed > 110 } ?? false } }
     private func begin() {
         if prefs.coached { say("พร้อมแล้ว หงายฝ่ามือเข้าหาตัวเพื่อเรียกปุ่ม จีบเพื่อกด จีบค้างแล้วลากเพื่อเลื่อน", 9); openMenu() } else { startCoach() }
     }
-    private var sentPose: Pose?
+    private var sentPose: Pose?, sentZoom: CGFloat = 1
     /// ท่ากล้องของเฟรมที่ส่งไปหามือ
     private func pose(_ c: ARCamera, _ o: UIInterfaceOrientation) -> Pose {
         let s = view.bounds.size, m = c.viewMatrix(for: o).inverse, p = c.projectionMatrix(for: o, viewportSize: s, zNear: 0.02, zFar: 100)
@@ -235,19 +246,40 @@ import Combine
         if !found.isEmpty { lastSeen = now }
         if report != nil, prefs.brainTries > 0, brainAt > 0, now - brainAt > 6 { prefs.brainTries = 0 } // ใช้ได้จริงแล้ว
         var raws = found
-        if let report { strangers = report.strangers; learned = Double(brain.scale) } else { raws = own.pick(found, fx: sentPose?.fx ?? fx).map { r in var r = r; r.pose = sentPose; return r }; strangers = own.ignored }
-        let pair = HandPair.assign(raws, to: hands.map { $0.state })
+        if let report { strangers = report.strangers; learned = Double(brain.scale) } else { raws = own.pick(found, fx: sentPose?.fx ?? fx).map { r in var r = r; r.pose = sentPose; r.zoom = sentZoom; return r }; strangers = own.ignored }
+        var pair = HandPair.assign(raws, to: hands.map { $0.state }); for i in 0..<2 { if var r = pair[i] { seat(&r, i); pair[i] = r } else if hands[i].state == nil { seats[i] = Seat() } }
         for i in 0..<2 { hands[i].feed(pair[i], now: now, view: view.bounds.size, sens: CGFloat(prefs.sens)) }
         let states = hands.map { $0.state }
         if states.contains(where: { $0 != nil }) { lastHand = now }
         if fit == nil, let b = palm.step(states, now: now, canHold: !launcher.isOpen && held == nil && carrying == nil && keys == nil) { palmPress(b) }
         chooseHand()
-        for i in 0..<2 { pointFinger(i, fresh: pair[i] != nil) }
+        for i in 0..<2 { touchFinger(i, fresh: pair[i] != nil, now) }
         stepZoom(); drawHands(false); stepCoach(now); handHints(now, report)
+    }
+    /// มือจริงในแว่น own: 0 = ติดไปกับภาพห้อง 1 = ลึกตามจริง ค่อยๆ เปลี่ยนเมื่อนิ้วเข้าใกล้หน้าต่าง
+    private struct Seat { var own: Float = 0, tip = Smooth(), palm = Smooth(), sheet = Sheet(tip: .zero, 1, palm: .zero, 1), at = 0.0 }
+    private var seats = [Seat(), Seat()]
+    /// ภาพห้องมาจากกล้องตัวเดียวจึงแบน แต่มือรู้ระยะ: วางภาพมือไว้ที่ความลึกจริง ตาสองข้างจะเห็นนิ้วลอยเข้าหาแผ่น แล้วแตะตรงกันพอดี
+    /// เลนส์กล้องเยื้องจากตาห้าเซนติเมตร มือที่อยู่ใกล้จึงต้องเลื่อนกลับมาตรงที่ตาควรเห็นด้วย
+    private func seat(_ r: inout HandRaw, _ i: Int) {
+        guard wideOn, let p = r.pose, let z = r.reach() else { seats[i] = Seat(); return }; r.gauge = z // อ่านระยะจากรูปมือก่อนเลื่อนจุด
+        if r.time - seats[i].at > 0.4 { seats[i] = Seat() }
+        let dt = CGFloat(min(0.1, max(0.004, r.time - seats[i].at))), t = tips[i].touch; seats[i].at = r.time
+        seats[i].tip.step(CGFloat(1 / max(0.12, z.tip)), dt, 2.2, 1.5); seats[i].palm.step(CGFloat(1 / max(0.12, z.palm)), dt, 2.2, 1.5)
+        let near = prefs.look.solid && prefs.look.deep && palm.host == nil && world == nil && t.gap.on && tips[i].panel != nil ? max(0, min(1, (0.27 - t.gap.x) / 0.09)) : 0
+        seats[i].own += (near - seats[i].own) * Float(min(1, dt * 8)); let w = seats[i].own; guard w > 0.02 else { seats[i].own = 0; return }
+        // นิ้วที่แตะแล้วไม่ทะลุแผ่น ถึงในความจริงจะเลยไป: ให้อยู่บนแผ่นพอดี เหมือนโดนกระจกกั้น
+        var a = Float(seats[i].tip.v), b = Float(seats[i].palm.v); if let h = tips[i].hit { let wall = 1 / max(0.15, simd_dot(h.world - p.eye, p.fwd)); a = t.down ? wall : max(a, wall); b = max(b, wall) }
+        a = p.back + (a - p.back) * w; b = p.back + (b - p.back) * w
+        func cam(_ q: CGPoint) -> SIMD2<Float> { SIMD2(Float((q.x - p.mid.x) / p.fx), Float((q.y - p.mid.y) / p.fx)) + p.off * p.back }
+        let m = (cam(r.points[0]) + cam(r.points[9])) / 2, sheet = Sheet(tip: cam(r.points[8]), a, palm: m, b)
+        func move(_ q: CGPoint) -> CGPoint { let u = sheet.seen(cam(q), p.off); return CGPoint(x: p.mid.x + CGFloat(u.x) * p.fx, y: p.mid.y + CGFloat(u.y) * p.fx) }
+        r.points = r.points.map(move); r.elbow = r.elbow.map(move); seats[i].sheet = sheet.eyed(p.off)
     }
     /// มือไหนเป็นตัวชี้: อยู่กับมือเดิม เว้นแต่อีกมือกำลังจีบหรือชี้ชัดกว่า
     private func chooseHand() {
         guard held == nil, !(carrying != nil && carryHeld), !logic.pinching, let b = hands[1 - active].state, !b.palm, palm.host != 1 - active else { return }
+        if tips[1 - active].touch.near > tips[active].touch.near + 0.15 { active = 1 - active; return } // นิ้วที่อยู่ใกล้หน้าต่างกว่าเป็นตัวหลัก
         guard let a = logic.state, !a.palm, palm.host != active else { active = 1 - active; return }
         if b.near > 0.4 && a.near < 0.2 || b.pointing && !a.pointing && a.near < 0.2 { active = 1 - active }
     }
@@ -265,9 +297,13 @@ import Combine
     /// วาดเส้นมือไม่เกินราว 35 ครั้ง/วิ แม้จะหามือ 60 ครั้ง/วิ เครื่องจะได้ไม่ร้อน
     private func drawHands(_ now: Bool = true) {
         guard fit == nil else { return } // แผ่นใสกำลังแสดงคำแนะนำอยู่
-        let t = CACurrentMediaTime(); guard now || t - drewAt > 0.026 else { return }; drewAt = t
+        let t = CACurrentMediaTime(), deep = wideOn && seats.contains { $0.own > 0 }; guard now || t - drewAt > (deep ? 0.012 : 0.026) else { return }; drewAt = t // มือที่ตัดมาวางตามความลึกต้องตามทุกภาพ
         var a = HandArt(); a.solid = wideOn ? world != nil && !outside : !realHand; a.real = wideOn && !a.solid
-        a.hands = demoHands ?? hands.compactMap { h in h.state.map { ($0, h.pinching) } }
+        if let d = demoHands { a.hands = d } else { for i in 0..<2 { if var s = hands[i].state {
+            // ตัดภาพมือตามจุดที่เห็นจริงในภาพนั้น ไม่ใช่จุดที่เดาล่วงหน้า
+            if a.real, seats[i].own > 0 { s.points = s.raw; a.seats.append((seats[i].sheet, s.flow)) } else { a.seats.append(nil) }
+            a.hands.append((s, hands[i].pinching))
+        } } }
         a.buttons = palm.buttons; a.alpha = palm.alpha
         if demoHands == nil, !prefs.gaze, let h = logic.state, h.near > 0.55, finger == nil, cursor.isEnabled, let c = cursorAt, let p = project(c) { a.beam = (h.pinch, p, h.size) }
         if vr { stereo.renderer.setHands(a, view: view.bounds.size, distance: a.hands.first.map { depth($0.state) } ?? 0.5, seen: wideOn ? (demoHands != nil ? t : hands.compactMap { $0.state?.stamp }.max() ?? t) : nil); glove.show(HandArt()) } else { glove.show(a) }
@@ -295,7 +331,7 @@ import Combine
         guard carrying == nil else { cursor.isEnabled = false; aim = nil; return }
         // กำลังใช้ปุ่มบนฝ่ามือ หรือไม่มีมือให้ชี้ (นอกแว่น) ไม่ต้องมีจุดเล็ง
         if palm.host != nil || !vr && !prefs.gaze && logic.state == nil { aim = nil; cursorAt = nil; cursor.isEnabled = false; return }
-        if let f = finger { aim = f; placeCursor(f); return }
+        if let f = finger { aim = f; cursorAt = nil; cursor.isEnabled = false; return } // นิ้วมีวงแหวนของตัวเองบนหน้าต่าง
         if !prefs.gaze, let h = logic.state, !h.palm { aim = pick(h.pose.eye, h.aim, slop: 22) }
         else { aim = pick(eye, fwd, slop: 16) }
         var name = ""; if let a = aim, let s = a.spot { name = a.panel.id.uuidString + "|" + s.id }
@@ -317,7 +353,7 @@ import Combine
         if let h {
             let q = h.panel.root.orientation(relativeTo: nil) * simd_quatf(angle: h.back ? .pi : 0, axis: V3(0, 1, 0)), n = q.act(V3(0, 0, 1))
             var at = h.world + n * (h.panel.bare && h.spot != nil ? 0.022 : 0.012)
-            if finger != nil || !prefs.gaze, let c = cursorAt, simd_distance(c, at) < 0.15 { at = c + (at - c) * (handRate > 42 ? 0.6 : 0.42) } // มือมา 30 ครั้ง/วิ จอ 60 จึงเกลี่ยให้ลื่น
+            if !prefs.gaze, let c = cursorAt, simd_distance(c, at) < 0.15 { at = c + (at - c) * (handRate > 42 ? 0.6 : 0.42) } // มือมา 30 ครั้ง/วิ จอ 60 จึงเกลี่ยให้ลื่น
             cursorAt = at; cursor.setPosition(at, relativeTo: nil); cursor.setOrientation(q, relativeTo: nil)
             cursor.scale = V3(repeating: max(0.3, h.distance) * 0.62 * pin)
         } else {
@@ -328,30 +364,169 @@ import Combine
     }
     /// ระยะฝ่ามือจากกล้อง คิดจากขนาดมือในภาพ แก้ตามมุมที่มือเอียงแล้ว
     private func depth(_ h: HandLogic.State) -> Float { min(1, max(0.12, h.far)) }
-    // MARK: นิ้วจิ้ม
-    private struct Tip { var hit: Panel.Hit?, n = 0.0, at = 0.0, poke = Poke(), lastKey = 0.0, lastBy = 0 }
-    private var tips = [Tip(), Tip()]
+    // MARK: แตะด้วยนิ้ว
+    /// นิ้วชี้หนึ่งข้างกับหน้าต่างที่อยู่ใต้นิ้ว
+    private struct Tip {
+        enum Drag { case none, scroll, move, size, off }
+        var hit: Panel.Hit?, panel: Panel?, touch = Touch(), trail = Poke(), drag = Drag.none
+        /// ปุ่มที่แตะลงไป (spent = แตะเพื่อหยุดหน้าที่กำลังไหล ไม่นับเป็นการกด)
+        var spot: Spot?, spent = false, last = CGPoint.zero, ray = V3(0, 0, -1), base: Float = 1
+        /// ทิศนิ้วบนหน้าต่าง จุดที่วาดวงแหวน เวลาที่ชี้หน้าต่างไกลค้างไว้ และเวลาที่นิ้วอยู่นอกระยะสบาย
+        var turn: Float = -1.2, shown = CGPoint.zero, point = 0.0, off = 0.0, flee = false, at = 0.0, lastKey = 0.0, lastBy = 0
+    }
+    /// คำสั่งที่กำลังทำมาจากนิ้วแตะ ไม่ใช่จีบ
+    private var byFinger = false
+    private var tips = [Tip(), Tip()], halos = [Halo(), Halo()], resume: Panel?
     private var finger: Panel.Hit? { tips[active].hit }
-    private func dropFinger(_ i: Int) { tips[i].hit = nil; tips[i].n = 0; tips[i].poke = Poke() }
-    /// เดินเข้าไปใกล้แล้วใช้นิ้วแตะปุ่มได้เลย เรียกหนึ่งครั้งต่อภาพมือหนึ่งภาพ แป้นพิมพ์ใช้ได้พร้อมกันสองมือ
-    /// นิ้วจะเป็นตัวชี้ก็ต่อเมื่อชี้อยู่จริงหรือเอื้อมถึงแป้นแล้ว และต้องต่อเนื่องหลายเฟรม ตัวชี้จึงไม่สลับไปมา
-    private func pointFinger(_ i: Int, fresh: Bool) {
-        guard let h = hands[i].state, !h.palm, palm.host != i, palm.busy != i, carrying == nil, held == nil else { dropFinger(i); return }
-        guard fresh, !hands[i].pinching else { return }
-        let d = h.tipRay, hit = pick(h.pose.eye, d, slop: 14, keep: tips[i].hit)
-        // ระยะปลายนิ้วตามแนวสายตา: ใช้ค่าที่ iPhone วัดได้ก่อน ถ้าเครื่องวัดไม่ได้ค่อยคิดจากขนาดมือ
-        let tip = h.tipDepth.map { $0 / max(0.5, simd_dot(d, h.pose.fwd)) } ?? h.reach / max(0.5, simd_dot(d, h.pose.fwd))
-        var ok = false
-        if let x = hit, x.distance < 0.95, i == active || x.panel.kind == .keys { ok = h.pointing || (x.panel.kind == .keys && h.reaching && abs(x.distance - tip) < 0.12) }
-        let dt = min(0.07, max(0.01, h.stamp - tips[i].at)); tips[i].at = h.stamp
-        tips[i].n = max(0, min(0.2, tips[i].n + (ok ? dt : -dt)))
-        if tips[i].n == 0 { dropFinger(i); return }
-        guard let x = hit, x.distance < 0.95, tips[i].hit == nil ? tips[i].n > 0.09 : (ok || tips[i].hit?.panel === x.panel) else { return }
-        if tips[i].hit?.panel !== x.panel { tips[i].poke = Poke() }
-        tips[i].hit = x
-        guard let p = tips[i].poke.feed(h.stamp, x.point, gap: x.distance - tip, near: h.near, allow: h.near < 0.8) else { return }
-        if x.panel.kind == .keys { press(p, by: 1, i) }
-        else if h.pointing, let s = x.panel.spot(at: p, slop: 14, keep: x.spot?.id), s.id != "move", s.id != "size" { click(); activate(x.panel, s.id, p) }
+    private func dropFingers() { dropFinger(0); dropFinger(1) }
+    private func dropFinger(_ i: Int) {
+        if tips[i].touch.down { touched(.cancel, i, CACurrentMediaTime()) }
+        guard tips[i].panel != nil || tips[i].hit != nil else { return }
+        var t = Tip(); t.lastKey = tips[i].lastKey; t.lastBy = tips[i].lastBy; t.at = tips[i].at; tips[i] = t; halos[i].hide()
+    }
+    /// ยื่นนิ้วชี้ไปแตะหน้าต่างได้เลย เรียกหนึ่งครั้งต่อภาพมือหนึ่งภาพ สองมือแตะพร้อมกันได้
+    private func touchFinger(_ i: Int, fresh: Bool, _ now: Double) {
+        guard fit == nil, let h = hands[i].state, !h.palm, palm.host != i, palm.busy != i, carrying == nil, zoomer == nil else { dropFinger(i); return }
+        guard fresh else { if let e = tips[i].touch.lose(now) { touched(e, i, now) }; if tips[i].panel != nil, !tips[i].touch.gap.on { dropFinger(i) }; return }
+        let o = h.pose.eye, d = h.tipRay, dt = min(0.1, max(0.004, h.stamp - tips[i].at)); tips[i].at = h.stamp
+        // แตะค้างอยู่ก็อยู่กับบานเดิม แม้นิ้วจะเลยขอบ ไม่อย่างนั้นเป็นบานที่ใกล้ที่สุดใต้นิ้ว
+        guard let x = tips[i].touch.down ? tips[i].panel?.flat(o, d) : pick(o, d, slop: 14, keep: tips[i].hit), !x.back else { dropFinger(i); return }
+        if tips[i].panel !== x.panel { dropFinger(i); tips[i].panel = x.panel; tips[i].at = h.stamp; tips[i].shown = x.point }
+        beckon(i, x, h, dt)
+        guard x.distance < 0.95 else { tips[i].hit = nil; halos[i].hide(); return }
+        let z = h.tipZ / max(0.5, simd_dot(d, h.pose.fwd)), deep = Float(prefs.look.press) / 100
+        let e = tips[i].touch.feed(h.stamp, x.point, gap: x.distance - z + deep, unit: x.panel.scale * Panel.unit, rough: h.rough, ready: h.reaching && h.near < 0.8 && !hands[i].pinching && held == nil)
+        comfort(i, x, h, dt)
+        guard tips[i].touch.near > 0 else { if tips[i].hit != nil { tips[i].hit = nil; halos[i].hide() }; return }
+        if tips[i].hit == nil { tips[i].shown = x.point }
+        tips[i].hit = x; tips[i].trail.add(h.stamp, x.point, near: h.near)
+        if let b = x.panel.flat(o, h.pose.dir(h.raw[6])) { let v = CGPoint(x: b.point.x - x.point.x, y: x.point.y - b.point.y); if hypot(v.x, v.y) > 4 { tips[i].turn = Float(atan2(v.y, v.x)) } }
+        if let e { touched(e, i, h.stamp) }
+    }
+    /// แตะ ลาก ยก: ปุ่มจมตอนนิ้วโดนแผ่น ทำงานตอนยกนิ้ว ลากแล้วเนื้อหาติดไปกับนิ้ว เหมือนจอมือถือ
+    private func touched(_ e: Touch.Event, _ i: Int, _ time: Double) {
+        guard let p = tips[i].panel else { return }
+        let t = tips[i].touch, id = tips[i].spot?.id ?? ""
+        switch e {
+        case .down:
+            let s = p.spot(at: t.start, slop: 14, keep: tips[i].hit?.spot?.id); tips[i].spot = s; tips[i].drag = .none; tips[i].spent = false; halos[i].hit(); dwellFrom = fwd
+            if p.kind == .keys { press(t.start, by: 1, i); return }
+            if s?.id == "web" { tips[i].spent = web?.halt() == true } else if p.bare, launcher.moving { launcher.grab(); tips[i].spent = true }
+            if let s, !["web", "scroll", "video"].contains(s.id) { click() } else { buzz.impactOccurred(intensity: 0.45) }
+        case .drag:
+            guard p.kind != .keys else { return }
+            if tips[i].drag == .none { grab(i, p, id) }
+            slide(i, p, time)
+        case .tap: if !tips[i].spent, p.kind != .keys, let s = tips[i].spot { if ["web", "scroll", "video"].contains(s.id) { click() }; letGo(i, time); byFinger = true; activate(p, s.id, t.start); byFinger = false } else { letGo(i, time) }
+        case .lift: let s = tips[i].drag == .off && !tips[i].spent ? tips[i].spot : nil; letGo(i, time); if let s { byFinger = true; activate(p, s.id, t.start); byFinger = false }
+        case .cancel: letGo(i, time)
+        }
+    }
+    private func grab(_ i: Int, _ p: Panel, _ id: String) {
+        tips[i].last = tips[i].touch.at; tips[i].ray = hands[i].state?.tipRay ?? fwd; tips[i].base = p.scale
+        if tips[1 - i].drag != .none { tips[i].drag = .off; tips[i].spot = nil; return } // อีกมือลากอยู่
+        let t = tips[i].touch, dx = t.at.x - t.start.x, dy = t.at.y - t.start.y // นิ้วไถลมาเท่านี้แล้วกว่าจะรู้ว่าเป็นการลาก
+        if p.bare { tips[i].drag = .scroll; launcher.grab(slip: -dx) }
+        else if id == "web" { tips[i].drag = .scroll; web?.grab(at: t.start, slip: dy) }
+        else if id == "scroll" { tips[i].drag = .scroll; script.sync(scriptPos); script.grab(); script.slip(-dy) }
+        else { tips[i].drag = id == "move" ? .move : id == "size" ? .size : .off }
+    }
+    private func slide(_ i: Int, _ p: Panel, _ time: Double) {
+        let at = tips[i].touch.at, dx = at.x - tips[i].last.x, dy = at.y - tips[i].last.y; tips[i].last = at
+        switch tips[i].drag {
+        case .none: break
+        case .scroll: if p.bare { launcher.drag(-dx, time) } else if tips[i].spot?.id == "web" { web?.drag(dy, time) } else { script.drag(-dy, time) }
+        case .move: // หน้าต่างติดไปกับนิ้ว อยู่ห่างตาเท่าเดิม
+            guard let d = hands[i].state?.tipRay else { return }
+            let q = simd_quatf(from: tips[i].ray, to: d), at = eye + q.act(p.root.position(relativeTo: nil) - eye); tips[i].ray = d; guard at.ok else { return }
+            p.root.setPosition(at, relativeTo: nil); p.root.setOrientation(facing(at, eye: eye, tilt: 1), relativeTo: nil)
+        case .size: // ลากมุม ขนาดเปลี่ยนตามระยะจากกลางบาน
+            let c = CGPoint(x: p.size.width / 2, y: p.size.height / 2), a = hypot(tips[i].touch.start.x - c.x, tips[i].touch.start.y - c.y), b = hypot(at.x - c.x, at.y - c.y) * CGFloat(p.scale / max(0.01, tips[i].base))
+            p.scale = fair(p, tips[i].base * Float(b / max(1, a)))
+        case .off: // ไถลออกนอกปุ่มไปไกล = เปลี่ยนใจ ไม่กด
+            if let s = tips[i].spot, !s.rect.insetBy(dx: -26, dy: -26).contains(at) { tips[i].spot = nil }
+        }
+    }
+    private func letGo(_ i: Int, _ time: Double) {
+        let p = tips[i].panel
+        switch tips[i].drag {
+        case .scroll: if p?.bare == true { launcher.release(time) } else if tips[i].spot?.id == "web" { web?.release(time) } else { script.letGo(time) }
+        case .move: if let p { pin(p, p.root.transformMatrix(relativeTo: nil)); p.home = nil; remember() }
+        case .size: remember()
+        default: if p?.bare == true, tips[i].spent { launcher.release(time) }
+        }
+        tips[i].drag = .none; tips[i].spot = nil; tips[i].spent = false
+    }
+    /// ขนาดหน้าต่างที่ยังใช้งานได้ หน้าต่างใกล้ตัวเล็กกว่าได้ เพราะมองเห็นเท่ากัน
+    private func fair(_ p: Panel, _ k: Float) -> Float { let r: Float = p.close ? 0.42 : 1; return min(2.6 * r, max(0.45 * r, k)) }
+    /// ปุ่มใต้นิ้วสว่างขึ้นตามระยะ และวงแหวนตามนิ้ว ทำทุกเฟรมของจอ
+    private func lightFingers(_ dt: Float) {
+        for i in [1 - active, active] {
+            guard let f = tips[i].hit else { continue }
+            let t = tips[i].touch, id = t.down ? tips[i].spot?.id : f.spot?.id, on = t.down && !tips[i].spent && tips[i].spot != nil, p = f.panel
+            if i == active || tips[active].hit?.panel !== p { p.hover = id; p.heat = t.near; p.pressed = on } else { p.hover2 = id; p.heat2 = t.near; p.pressed2 = on }
+            let k = CGFloat(1 - exp(-dt * 38)); tips[i].shown.x += (f.point.x - tips[i].shown.x) * k; tips[i].shown.y += (f.point.y - tips[i].shown.y) * k
+            halos[i].show(p, tips[i].shown, turn: tips[i].turn, gap: max(0, t.gap.x), down: t.down, dt)
+        }
+    }
+
+    // MARK: หน้าต่างในระยะเอื้อม
+    /// บานที่มีปุ่มให้กดจะเปิดมาอยู่ในระยะเอื้อมเลย ส่วนบานที่เอาไว้ดูอยู่ไกลตามเดิม ชี้ค้างไว้แล้วจะลอยเข้ามา
+    private static let handy: Set<Kind> = [.web, .settings, .vr, .timer, .script, .worlds, .coach]
+    /// เปิดการแตะไว้ และมีตัวจับมือให้แตะได้จริง
+    private var poking: Bool { prefs.touch && prefs.hands }
+    /// ระยะเอื้อม (เมตร): ในแว่น 42 ซม. ตามที่ Meta แนะนำสำหรับการแตะด้วยนิ้ว ตอนถือมือถือใกล้กว่า เพราะแขนต้องอ้อมมือถือไป
+    private var arm: Float { armNow ?? Float(prefs.look.reach) / 100 * (vr ? 1 : 0.72) }
+    /// ระยะที่เรียนรู้จากแขนคนนี้ในรอบนี้
+    private var armNow: Float?
+    private func within(_ yaw: Float, _ pitch: Float) -> V3 { let p = pitch - (vr ? 0.12 : 0); return eye + V3(sin(yaw) * cos(p), sin(p), -cos(yaw) * cos(p)) * arm }
+    /// เรียกหน้าต่างเข้ามาใกล้มือ ขนาดที่เห็นเท่าเดิม บานใกล้มีได้ทีละบาน บานอื่นถอยไป
+    private func bring(_ p: Panel, quiet: Bool = false) {
+        guard !p.close, !p.bare, p.kind != .keys, carrying !== p, p.anchor != nil else { return }
+        for i in 0..<2 where tips[i].panel === p { dropFinger(i) }
+        for q in panels where q.close && q !== p && q.kind != .keys { send(q) }
+        let m = p.root.transformMatrix(relativeTo: nil), from = m.position, was = p.scale, v = from - eye, l = max(0.2, simd_length(v)), d = v / l
+        let to = l > 0.25 ? eye + d * arm : within(heading, asin(max(-0.5, min(0.35, fwd.y))))
+        p.home = (m, was); p.close = true; p.scale = was * arm / l; pin(p, at: to, tilt: 1); p.glide(from: from, was: was); dress(p); if !quiet { click() }
+    }
+    /// ส่งกลับที่เดิม
+    private func send(_ p: Panel) {
+        guard p.close else { return }
+        for i in 0..<2 where tips[i].panel === p { dropFinger(i) }
+        let from = p.root.position(relativeTo: nil), was = p.scale, v = from - eye, l = max(0.2, simd_length(v)), far: Float = 1.15, at = eye + v * (far / l)
+        var home = (at: simd_float4x4(at, facing(at, eye: eye)), scale: was * far / l) // ไม่รู้ที่เดิม หรือเดินมาจนที่เดิมไปอยู่ข้างหลังแล้ว: ถอยออกไปตรงๆ
+        if let h = p.home { let d = h.at.position - eye, m = max(0.2, simd_length(d)); if simd_dot(d / m, v / l) > 0.5 { home = h } }
+        p.close = false; p.home = nil; p.scale = home.scale; pin(p, home.at); p.glide(from: from, was: was); dress(p)
+    }
+    /// ชี้นิ้วไปที่หน้าต่างไกลค้างไว้ = เรียกเข้ามา (บานที่ผู้ใช้ส่งกลับไปเองไม่เรียก)
+    private func beckon(_ i: Int, _ x: Panel.Hit, _ h: HandLogic.State, _ dt: Double) {
+        let p = x.panel, on = prefs.touch && x.distance > 0.62 && !p.close && !p.stay && !p.bare && p.kind != .keys && keys == nil && h.pointing && h.near < 0.5 && !hands[i].pinching && held == nil && h.speed < 120
+        tips[i].point = on ? tips[i].point + dt : max(0, tips[i].point - dt * 2)
+        if tips[i].point > 0.4 { tips[i].point = 0; bring(p) }
+    }
+    /// หน้าต่างใกล้ปรับระยะให้พอดีแขนเอง: นิ้วเลยแผ่นไปแล้วโดยไม่ได้แตะ หรือยื่นมาชี้แต่ยังห่างเกินเอื้อม แผ่นจะขยับมาอยู่หน้านิ้วพอดี
+    /// ขนาดที่เห็นเท่าเดิมตลอด จึงแทบไม่รู้สึก แต่แตะได้โดยไม่ต้องเหยียดแขนสุดหรืองอแขนจนเมื่อย
+    private func comfort(_ i: Int, _ x: Panel.Hit, _ h: HandLogic.State, _ dt: Double) {
+        let p = x.panel, t = tips[i].touch, mine = p.close || p.kind == .keys || p.bare
+        guard prefs.touch, mine, prefs.look.follow, tips.allSatisfy({ !$0.touch.down }) else { tips[i].off = 0; tips[i].flee = false; return }
+        if t.gap.x > 0.035 { tips[i].flee = false }
+        let over = t.behind || tips[i].flee, short = h.pointing && t.gap.x > 0.13 && t.gap.x < 0.4
+        guard h.reaching, h.near < 0.5, h.speed < 150, tips[i].flee || abs(t.gap.v) < 0.16, over || short else { tips[i].off = max(0, tips[i].off - dt * 3); return }
+        tips[i].off += dt; guard tips[i].off > 0.22 else { return }
+        tips[i].flee = over
+        let l = simd_distance(p.root.position(relativeTo: nil), eye), span: ClosedRange<Float> = vr ? 0.30...0.62 : 0.22...0.5
+        let to = min(span.upperBound, max(span.lowerBound, l + (over ? 0.35 : -0.25) * Float(dt))); guard abs(to - l) > 1e-4 else { tips[i].flee = false; return }
+        shift(p, to / l); armNow = to
+    }
+    /// เลื่อนหน้าต่างเข้าออกตามแนวสายตา ขนาดที่เห็นเท่าเดิม
+    private func shift(_ p: Panel, _ k: Float) {
+        let at = p.root.position(relativeTo: nil), to = eye + (at - eye) * k; p.root.setPosition(to, relativeTo: nil); p.scale *= k
+        for i in 0..<2 where tips[i].panel === p { tips[i].touch.nudge(simd_distance(to, eye) - simd_distance(at, eye)) }
+    }
+    /// ตอนใช้กล้องของ ARKit ตัวตัดรูปมือรู้ความลึกแค่คร่าวๆ วาดหน้าต่างใกล้ให้ลึกกว่าจริงนิดหนึ่ง นิ้วจะอยู่หน้าแผ่นเสมอ
+    private func recess() {
+        let on = !wideOn && realHand
+        for p in panels { let l = simd_distance(p.root.position(relativeTo: nil), eye); p.recess = on && (p.close || p.kind == .keys || p.bare) && l < 0.75 ? (eye, (l + 0.13) / l) : nil }
     }
 
     // MARK: แป้นพิมพ์ลอย
@@ -359,13 +534,16 @@ import Combine
     func openKeys(_ g: Keyboard.Goal, text: String = "") {
         closeKeys()
         let thai: Bool; if case .address = g { thai = false } else { thai = !(text.unicodeScalars.first.map { $0.isASCII } ?? false) }
-        let k = Keyboard(goal: g, text: text, thai: thai); keys = k; if vr { k.panel.scale = 0.52 }
-        // วางใกล้ตัว ต่ำกว่าสายตา เอียงเข้าหาหน้าเหมือนวางบนโต๊ะ
-        let y = heading, d: Float = vr ? 0.55 : 0.6, down = tan(max(-0.6, min(0.2, asin(fwd.y))) - (vr ? 0.30 : 0.20))
-        panel(.web)?.chrome = false; dwellFrom = fwd; k.panel.rewind(); pin(k.panel, at: V3(eye.x + sin(y) * d, eye.y + down * d, eye.z - cos(y) * d), tilt: 1)
-        say("จิ้มด้วยนิ้ว หรือมองที่ปุ่มแล้วจีบ", 4)
+        let k = Keyboard(goal: g, text: text, thai: thai); keys = k
+        // วางใกล้ตัว ต่ำกว่าสายตา เอียงเข้าหาหน้าเหมือนวางบนโต๊ะ เว็บที่อยู่ใกล้ถอยไปก่อน พิมพ์เสร็จแล้วค่อยกลับมา
+        let y = heading, d: Float = poking ? arm * 0.97 : vr ? 0.55 : 0.6, down = tan(max(-0.6, min(0.2, asin(fwd.y))) - (vr ? 0.30 : 0.20)); k.panel.scale = poking ? d * (vr ? 1 : 1.2) : vr ? 0.52 : 0.58
+        if let w = panel(.web) { w.chrome = false; if w.close { send(w); resume = w } }
+        dwellFrom = fwd; k.panel.rewind(); pin(k.panel, at: V3(eye.x + sin(y) * d, eye.y + down * d, eye.z - cos(y) * d), tilt: 1)
+        say("แตะแป้นด้วยนิ้วได้เลย ใช้ได้สองมือ หรือเล็งแล้วจีบ", 4)
     }
-    func closeKeys() { if let k = keys { keys = nil; close(k.panel) } }
+    func closeKeys() { if let k = keys { keys = nil; close(k.panel); comeBack() } }
+    /// บานที่หลีกทางให้แป้นพิมพ์หรือหน้าแอป กลับมาอยู่ใกล้มือเหมือนเดิม
+    private func comeBack() { guard let p = resume else { return }; resume = nil; if poking, p.anchor != nil { bring(p, quiet: true) } }
     private var repeatAt = 0.0, repeatHand = 0, repeatBy = 0
     /// กดปุ่มที่ใกล้จุดนั้นที่สุด by = 1 จิ้ม, 2 จีบ ถ้าท่าเดียวถูกนับทั้งสองแบบจะพิมพ์แค่ครั้งเดียว
     private func press(_ p: CGPoint, by: Int, _ i: Int, keep: String? = nil) {
@@ -373,14 +551,14 @@ import Combine
         guard let k = keys, now - t.lastKey > (by == t.lastBy ? 0.12 : 0.4), let s = k.panel.spot(at: p, slop: 16, keep: keep ?? t.hit?.spot?.id ?? k.panel.hover) else { return }
         if s.id == "close" { click(true); closeKeys(); return }
         guard s.id.hasPrefix("k") else { return }
-        tips[i].lastKey = now; tips[i].lastBy = by; click(); if s.id == "k:del" { repeatAt = now + 0.55; repeatHand = i; repeatBy = by }
+        tips[i].lastKey = now; tips[i].lastBy = by; if by == 1 { tips[i].spot = s }; click(); if s.id == "k:del" { repeatAt = now + 0.55; repeatHand = i; repeatBy = by }
         key(s.id)
     }
     /// กดลบค้าง = ลบต่อเนื่อง
     private func holdDelete() {
         guard repeatAt > 0 else { return }
-        let h = hands[repeatHand], t = tips[repeatHand]
-        guard keys != nil, h.state != nil, repeatBy == 2 ? h.pinching : (t.hit != nil && t.poke.down) else { repeatAt = 0; return }
+        let h = hands[repeatHand], t = tips[repeatHand].touch
+        guard keys != nil, h.state != nil, repeatBy == 2 ? h.pinching : t.down else { repeatAt = 0; return }
         if CACurrentMediaTime() > repeatAt { repeatAt = CACurrentMediaTime() + 0.11; buzz.impactOccurred(intensity: 0.4); key("k:del") }
     }
     private func key(_ id: String) {
@@ -453,7 +631,8 @@ import Combine
     func setVR(_ on: Bool) {
         guard on != vr else { return }
         guard !on || stereo.renderer.usable else { say("เครื่องนี้เปิดโหมด VR ไม่ได้"); return }
-        Trace.mark(on ? "เข้าโหมดแว่น" : "ออกจากโหมดแว่น"); vr = on; hudHidden = on; vrSince = CACurrentMediaTime(); lookDown = 0; dwellAmount = 0; fit = nil; lean = 0; backNow = 1
+        closeKeys(); dropFingers(); let menu = launcher.isOpen, leaving = wideOn && !on; if let p = panels.first(where: { $0.close }) { send(p); resume = p }
+        Trace.mark(on ? "เข้าโหมดแว่น" : "ออกจากโหมดแว่น"); vr = on; armNow = nil; hudHidden = on; vrSince = CACurrentMediaTime(); lookDown = 0; dwellAmount = 0; fit = nil; lean = 0; backNow = 1
         rescale(on ? Float(prefs.look.big) : 1 / Float(prefs.look.big))
         stage.stereo.isHidden = !on; tuneVR(); stereo.renderer.setHands(HandArt(), view: .zero, distance: 1); drawHands(); feel(on); if !on { later { $0.closeWide() } }
         if on {
@@ -461,6 +640,7 @@ import Combine
             if prefs.look.wide { later { $0.openWide() } }
             Trace.mark("ในแว่นแล้ว"); say("ใส่มือถือในแว่น หงายฝ่ามือเพื่อเรียกปุ่ม จีบเพื่อกด หรือก้มมองพื้นค้างไว้เพื่อเปิดหน้าแอป", isDemo ? 0.1 : 10)
         } else { view.renderCallbacks.postProcess = nil; dwellDot.isEnabled = false; say("กลับโหมดปกติแล้ว", 3) }
+        if poking, !leaving { later { if menu, $0.launcher.isOpen { let r = $0.resume; $0.openMenu(); $0.resume = $0.resume ?? r } else { $0.comeBack() } } } // ออกจากกล้องอัลตร้าไวด์: รอห้องใหม่พร้อมก่อน แล้ว found() จัดให้
         redraw(.vr); redraw(.settings)
     }
     /// ARView วาดด้วยขอบเขตสีของจอ P3 หรือเปล่า ดูจากเลเยอร์ของมันเอง
@@ -579,15 +759,21 @@ import Combine
         if !ready { ready = true; readyAt = now }
         tuneVR() // จังหวะกล้องที่วัดได้เปลี่ยนไปเรื่อยๆ จนนิ่ง
         let left = view.window?.windowScene?.interfaceOrientation == .landscapeLeft; if left != flipped { feel(true); wire() } // หมุนมือถือกลับด้านทั้งที่ใส่อยู่
-        guard wantHands(now), let q = stereo.renderer.neck.at(s.time - late) else { return }
-        let size = view.bounds.size, l = prefs.look, sign: Float = flipped ? -1 : 1, k = sign * Float(l.span), back = world != nil && !outside ? 0 : backNow
-        // ตำแหน่งในภาพกล้อง -> ตำแหน่งบนจอ รวมที่เลนส์กล้องไม่ได้อยู่ตรงตา เส้นขอบกับจุดเล็งจะตรงกับมือที่เห็น
-        let x = 0.5 - k * s.lens.cx / w - sign * Float(l.sideX) / 1000 * back / (2 * t), y = 0.5 - k * s.lens.cy / h - sign * Float(l.sideY) / 1000 * back * s.lens.fy / h
-        let d = CGAffineTransform(a: CGFloat(k), b: 0, c: 0, d: CGFloat(k), tx: CGFloat(x), ty: CGFloat(y))
-        let p = Pose(eye: pivot + q.act(Neck.reach), right: q.act(V3(1, 0, 0)), up: q.act(V3(0, 1, 0)), fwd: q.act(V3(0, 0, -1)), fx: size.width / 2 / CGFloat(t), mid: CGPoint(x: size.width / 2, y: size.height / 2))
+        guard wantHands(now), !demoMute, let (d, p) = wideView(s) else { return }
+        let size = view.bounds.size, zoom = CGFloat(prefs.look.span)
         if smart {
-            if brain.feed(HandBrain.Frame(pixel: s.pixel, depth: nil, time: s.time, lens: s.lens, flipped: flipped, display: d, view: size, pose: p)) { lastFind = now }
-        } else if finder.feed(s.pixel, depth: nil, time: s.time, orientation: flipped ? .landscapeLeft : .landscapeRight, display: d, view: size) { lastFind = now; sentPose = p }
+            if brain.feed(HandBrain.Frame(pixel: s.pixel, depth: nil, time: s.time, lens: s.lens, flipped: flipped, display: d, view: size, pose: p, zoom: zoom)) { lastFind = now }
+        } else if finder.feed(s.pixel, depth: nil, time: s.time, orientation: flipped ? .landscapeLeft : .landscapeRight, display: d, view: size) { lastFind = now; sentPose = p; sentZoom = zoom }
+    }
+    private var demoMute = false
+    /// ตำแหน่งในภาพกล้อง (0–1) -> ตำแหน่งบนจอ (0–1) และท่าหัวตอนถ่าย รวมที่เลนส์กล้องไม่ได้อยู่ตรงตา เส้นขอบกับจุดเล็งจะตรงกับมือที่เห็น
+    private func wideView(_ s: WideEye.Shot) -> (CGAffineTransform, Pose)? {
+        guard let q = stereo.renderer.neck.at(s.time - late) else { return nil }
+        let w = Float(CVPixelBufferGetWidth(s.pixel)), h = Float(CVPixelBufferGetHeight(s.pixel)), t = w / 2 / s.lens.fx
+        let size = view.bounds.size, l = prefs.look, sign: Float = flipped ? -1 : 1, k = sign * Float(l.span), back = world != nil && !outside ? 0 : backNow
+        let x = 0.5 - k * s.lens.cx / w - sign * Float(l.sideX) / 1000 * back / (2 * t), y = 0.5 - k * s.lens.cy / h - sign * Float(l.sideY) / 1000 * back * s.lens.fy / h
+        let d = CGAffineTransform(a: CGFloat(k), b: 0, c: 0, d: CGFloat(k), tx: CGFloat(x), ty: CGFloat(y)), off = SIMD2<Float>(Float(l.sideX), Float(l.sideY)) / 1000 * sign
+        return (d, Pose(eye: pivot + q.act(Neck.reach), right: q.act(V3(1, 0, 0)), up: q.act(V3(0, 1, 0)), fwd: q.act(V3(0, 0, -1)), fx: size.width / 2 / CGFloat(t), mid: CGPoint(x: size.width / 2, y: size.height / 2), off: off, back: back))
     }
     private func giveUp(_ why: String) {
         wideSince = CACurrentMediaTime() + 60; Trace.mark("กว้าง: กลับไปกล้องปกติ " + why)
@@ -601,18 +787,19 @@ import Combine
         guard wideOn else { return "กล้องปกติของ ARKit · " + screen + (stereo.renderer.spin.trust > 0.5 ? " · หมุนตามหัวแล้ว" : "") + stuck }
         if wideEye.rate == 0 { return "กำลังเปิดกล้องอัลตร้าไวด์ · " + screen + stuck }
         let b = beat.now, wide = Int((atan(wideTan * Float(prefs.look.span)) * 360 / .pi).rounded()), ms = Int((late * 1000).rounded())
-        return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)° · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
+        return "Back Ultra Wide \(Int(wideEye.rate.rounded()))/วิ · กว้าง \(wide)°\(easel?.pair == true ? " · แยกสองตา" : "") · คลาด \(ms) ms (\(b.sure > 0 ? "วัดแล้ว" : "หันซ้ายขวาเพื่อวัด")) · " + screen
     }
 
     private func swapEye() { later { $0.prefs.look.wide ? $0.openWide() : $0.closeWide() } }
     /// ทำหลังจบเฟรมนี้ จะได้ไม่สลับชุดภาพกลางการอัปเดตของ RealityKit
     private func later(_ f: @escaping @MainActor (Engine) -> Void) { DispatchQueue.main.async { [weak self] in if let self { f(self) } } }
     private var vrTab = 0
-    private func rescale(_ k: Float) { guard k.isFinite, abs(k - 1) > 0.001 else { return }; for q in panels where !q.bare && q.kind != .keys { q.scale = min(2.6, max(0.45, q.scale * k)) } }
+    private func rescale(_ k: Float) { guard k.isFinite, abs(k - 1) > 0.001 else { return }; for q in panels where !q.bare && q.kind != .keys { q.scale = fair(q, q.scale * k); if let h = q.home { q.home = (h.at, min(2.6, max(0.45, h.scale * k))) } } }
     /// ปุ่มลบบวกในหน้าตั้งค่าแว่น เห็นผลทันที
     private func turnKnob(_ id: String, _ p: Panel) {
         var l = prefs.look; let was = l.big; guard l.press(id) else { return }
-        prefs.look = l; if vr { rescale(Float(l.big / was)) }
+        let far = prefs.look.reach != l.reach; prefs.look = l; if vr { rescale(Float(l.big / was)) }
+        if far { armNow = nil; for q in panels where q.close { shift(q, arm / max(0.1, simd_distance(q.root.position(relativeTo: nil), eye))) } }
         tuneVR(); p.redraw()
     }
 
@@ -646,7 +833,7 @@ import Combine
         var far: Float = 1.1
         if prefs.look.room >= 0.5 { far = Float(prefs.look.room) } else if let a = aim, a.distance.isFinite { far = a.distance } else {
             var best: Float = 0.9
-            for p in panels where p.anchor != nil { let d = p.root.position(relativeTo: nil) - eye, l = max(0.05, simd_length(d)), c = simd_dot(d / l, fwd); if c > best { best = c; far = l } }
+            for p in panels where p.anchor != nil && !p.away { let d = p.root.position(relativeTo: nil) - eye, l = max(0.05, simd_length(d)), c = simd_dot(d / l, fwd); if c > best { best = c; far = l } }
         }
         backNow += (1 / min(4, max(0.5, far)) - backNow) * (1 - exp(-dt * 3))
         let inWorld = world != nil && !outside, back = inWorld ? 0 : backNow, glue: Int32 = inWorld && (wideOn || !realHand) ? 0 : 1
@@ -668,12 +855,12 @@ import Combine
             return .init(origin: SIMD4(o.x, o.y, o.z, w / 2), right: SIMD4(d(r), h / 2), up: SIMD4(d(u), round), forward: SIMD4(d(fwd), solid))
         }
         var list: [StereoRenderer.Plane] = []
-        func add(_ e: Entity, _ w: Float, _ h: Float, round: Float = 0, solid: Float = 0) { list.append(plane(e.transformMatrix(relativeTo: nil), w, h, round: round, solid: solid)) }
-        for p in panels where p.anchor != nil {
-            if p.bare { for x in launcher.planes() { add(x.0, x.1, x.2) }; continue }
-            add(p.body, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: 1); if p.chrome { add(p.barEntity, 0.25, 0.04); add(p.cornerEntity, 0.044, 0.044) }
+        func add(_ m: simd_float4x4, _ w: Float, _ h: Float, round: Float = 0, solid: Float = 0) { list.append(plane(m, w, h, round: round, solid: solid)) }
+        for p in panels where p.anchor != nil && p.shown {
+            if p.bare { let base = p.frameAt; for x in launcher.planes() { add(base * x.0.transformMatrix(relativeTo: p.body), x.1, x.2) }; continue }
+            add(p.frameAt, Float(p.size.width) * Panel.unit, Float(p.size.height) * Panel.unit, round: Float(p.radius) * Panel.unit, solid: p.fade > 0 ? 0 : 1); if p.chrome { add(p.barAt, 0.25, 0.04); add(p.cornerAt, 0.044, 0.044) }
         }
-        if cursor.isEnabled, aim == nil, held == nil { add(cursor, 0.03, 0.03) }
+        if cursor.isEnabled, aim == nil, held == nil { add(cursor.transformMatrix(relativeTo: nil), 0.03, 0.03) }
         if let g = panel(.globe) { let c = g.body.convert(position: V3(0, 0.25, 0.06), to: nil); list.append(plane(simd_float4x4(c, facing(c, eye: eye, tilt: 1)), 0.37 * g.scale, 0.37 * g.scale)) } // ใหญ่กว่าลูกโลกนิดหนึ่ง ถ้าเล็กกว่าจะเห็นรอยผ่า
         let floor = world != nil && !outside ? plane(simd_float4x4(V3(eye.x, floorY, eye.z), simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0))), 80, 80) : nil
         stereo.renderer.setPlanes(list, ground: floor)
@@ -713,9 +900,9 @@ import Combine
     private func handSpan() -> CGFloat? { guard let a = hands[0].state, let b = hands[1].state else { return nil }; return max(20, hypot(a.pinch.x - b.pinch.x, a.pinch.y - b.pinch.y)) }
     private func down(_ i: Int) {
         if fit != nil { nextFit(); return }
-        if palm.busy == i || palm.host == i { return } // กำลังกดปุ่มบนฝ่ามืออยู่
+        if palm.busy == i || palm.host == i || tips[i].touch.down { return } // กำลังกดปุ่มบนฝ่ามือ หรือนิ้วแตะหน้าต่างอยู่
         if i != active, logic.pinching {
-            if let p = carrying ?? held?.panel, p.kind != .keys, !p.bare, let s = handSpan() { zoomer = (p, s, p.scale); if carrying == nil { eaten = true; endScroll(CACurrentMediaTime()); held = nil }; click(true); return }
+            if let p = carrying ?? held?.panel, p.kind != .keys, !p.bare, let s = handSpan() { dropFingers(); zoomer = (p, s, p.scale); if carrying == nil { eaten = true; endScroll(CACurrentMediaTime()); held = nil }; click(true); return }
             if held != nil || carrying != nil { return }
         }
         active = i; pinchDown()
@@ -728,7 +915,7 @@ import Combine
     private func stepZoom() {
         guard let z = zoomer else { return }
         guard hands[0].pinching, hands[1].pinching, let s = handSpan() else { zoomer = nil; return }
-        z.panel.scale = min(2.6, max(0.45, z.scale * Float(s / z.span)))
+        z.panel.scale = fair(z.panel, z.scale * Float(s / z.span))
     }
     private func pinchDown() {
         if carrying != nil { drop(); held = nil; return }
@@ -736,7 +923,7 @@ import Combine
         // แป้นพิมพ์: ใช้ตัวชี้เดียวกับที่เห็นไฮไลต์อยู่ และใช้จุดที่เล็งไว้ก่อนเริ่มจีบ
         let chrome = ["move", "close"].contains(aim?.spot?.id ?? "")
         if let k = keys, !chrome {
-            if let f = finger, f.panel === k.panel { press(tips[active].poke.beforePinch() ?? f.point, by: 2, active); held = nil; return }
+            if let f = finger, f.panel === k.panel { press(tips[active].trail.beforePinch() ?? f.point, by: 2, active); held = nil; return }
             if finger == nil, let a = aim, a.panel === k.panel { let w = trail.pick(now).flatMap { target($0.id, $0.p) }, on = w?.panel === k.panel ? w : nil; press(on?.point ?? a.point, by: 2, active, keep: on?.spot?.id); held = nil; return }
         }
         var t = aim
@@ -775,7 +962,7 @@ import Combine
         guard let s = stretching else { stretching = (at, g.panel.scale); return }
         let w = g.panel.size.width, h = g.panel.size.height, l = hypot(w, h), k = CGFloat(g.distance) * 1000 * 1.6 / Pose.k
         let grow = ((at.x - s.from.x) * k * w + (at.y - s.from.y) * k * h) / l, half = l / 2 * CGFloat(s.scale)
-        g.panel.scale = min(2.6, max(0.45, s.scale * Float((half + grow) / half)))
+        g.panel.scale = fair(g.panel, s.scale * Float((half + grow) / half))
     }
     private func endScroll(_ time: Double) { guard scrolling else { return }; scrolling = false; web?.release(time); script.letGo(time); launcher.release(time) }
     private func pinchUp(_ moved: Bool) {
@@ -803,7 +990,9 @@ import Combine
     private func drop() {
         guard let p = carrying else { return }
         carrying = nil; carryHeld = false; click(true); trail.clear()
-        pin(p, simd_float4x4(p.root.position(relativeTo: nil), p.root.orientation(relativeTo: nil)))
+        let at = p.root.position(relativeTo: nil); pin(p, simd_float4x4(at, p.root.orientation(relativeTo: nil)))
+        // วางไว้ใกล้หรือไกล รู้เองจากระยะ
+        if !p.bare, p.kind != .keys { p.close = simd_distance(at, eye) < 0.62; p.home = nil; p.stay = !p.close; dress(p) }
         if p.kind == .coach { coach?.moved(CACurrentMediaTime()); redraw(.coach) } else { say("ปักหน้าต่างแล้ว เดินไปไหนก็ยังอยู่ที่เดิม", 4) }
         remember()
     }
@@ -821,14 +1010,17 @@ import Combine
         }
         if !panels.contains(where: { $0 === p }) { panels.append(p) }
     }
+    /// ปุ่มขวาของแถบ: อยู่ใกล้ = ส่งกลับไปไกล อยู่ไกล = เรียกเข้ามาแตะ
+    private func dress(_ p: Panel) { p.reachIcon = p.close ? "arrow.up.forward" : poking ? "hand.tap.fill" : "" }
     private func pin(_ p: Panel, at pos: V3, tilt: Float = 0.7) { pin(p, simd_float4x4(pos, facing(pos, eye: eye, tilt: tilt))) }
     private func close(_ p: Panel) {
+        if resume === p { resume = nil }
         if p.kind == .script { playing = false; scriptText = nil }
         if p.kind == .coach { coach = nil; prefs.coached = true }
         if p.kind == .web { if live { live = false; stage.dot.isHidden = true }; web?.close(); web = nil; closeKeys() }
         if p.kind == .keys { keys = nil; panel(.web)?.chrome = true }
         if carrying === p { carrying = nil }
-        if held?.panel === p { held = nil }; if aim?.panel === p { aim = nil }; for i in 0..<2 where tips[i].hit?.panel === p { dropFinger(i) }; if zoomer?.panel === p { zoomer = nil }
+        for i in 0..<2 where tips[i].panel === p { dropFinger(i) }; if held?.panel === p { held = nil }; if aim?.panel === p { aim = nil }; if zoomer?.panel === p { zoomer = nil }
         p.remove(from: view); panels.removeAll { $0 === p }; trail.clear(); if !p.bare, p.kind != .keys { remember() }
     }
     private func panel(_ k: Kind) -> Panel? { panels.first { $0.kind == k } }
@@ -838,14 +1030,19 @@ import Combine
 
     // MARK: หน้าแอป
     var menuOpen: Bool { launcher.isOpen }
-    func toggleMenu() { menuOpen ? closeMenu() : openMenu() }
+    func toggleMenu() { menuOpen ? dismissMenu() : openMenu() }
     func closeMenu() { launcher.close() }
     func openMenu() {
         if carrying != nil { drop() }
         dwellFrom = fwd; hudHidden = true // แถบปุ่มจะได้ไม่บัง แตะที่ว่างเพื่อเรียกกลับ
-        let y = heading, d: Float = vr ? 0.8 : max(0.92, 0.36 / max(0.1, halfWidth)), up = tan(max(-0.5, min(0.35, asin(fwd.y))))
-        launcher.earlier = previous.count; launcher.open(); pin(launcher.panel, at: V3(eye.x + sin(y) * d, eye.y + up * d - 0.01, eye.z - cos(y) * d), tilt: 1)
+        let y = heading, d: Float = vr ? 0.8 : max(0.92, 0.36 / max(0.1, halfWidth)), pitch = max(-0.5, min(0.35, asin(fwd.y)))
+        if keys != nil { let r = resume; resume = nil; closeKeys(); resume = r }
+        if let p = panels.first(where: { $0.close }) { resume = p; send(p) } // บานที่ใกล้มือหลีกทางให้ก่อน
+        launcher.earlier = previous.count; launcher.panel.scale = poking ? arm / d * 1.06 : 1; launcher.open()
+        pin(launcher.panel, at: poking ? within(y, pitch) : V3(eye.x + sin(y) * d, eye.y + tan(pitch) * d - 0.01, eye.z - cos(y) * d), tilt: 1)
     }
+    /// ปิดหน้าแอปโดยไม่ได้เปิดอะไร บานเดิมกลับมาใกล้มือ
+    private func dismissMenu() { closeMenu(); comeBack() }
     private func launch(_ a: AppItem) {
         let from = launcher.spotPosition(a.id); closeMenu()
         switch a.go {
@@ -860,7 +1057,8 @@ import Combine
     private func gather(quiet: Bool = false) {
         let list = panels.filter { !$0.bare && $0.kind != .keys }
         guard !list.isEmpty else { if !quiet { say("ยังไม่มีหน้าต่างเปิดอยู่", 3) }; return }
-        closeMenu(); let total = list.reduce(Float(0)) { $0 + Float($1.size.width) * $1.scale }, d = max(1.15, total * Panel.unit / 2.4); var a = heading - total * Panel.unit / d / 2
+        closeMenu(); resume = nil; for p in list where p.close { p.close = false; p.scale = p.home?.scale ?? p.scale * 1.15 / arm; p.home = nil; dress(p) }
+        let total = list.reduce(Float(0)) { $0 + Float($1.size.width) * $1.scale }, d = max(1.15, total * Panel.unit / 2.4); var a = heading - total * Panel.unit / d / 2
         for p in list { let w = Float(p.size.width) * p.scale * Panel.unit / d + 0.05; a += w / 2; p.rewind(); pin(p, at: V3(eye.x + sin(a) * d, eye.y - 0.02, eye.z - cos(a) * d)); a += w / 2 }
         if !quiet { say("เรียงหน้าต่างไว้ตรงหน้าแล้ว", 3) }
     }
@@ -893,10 +1091,15 @@ import Combine
     private func show(_ p: Panel, _ dir: Float, from: V3? = nil) {
         let pitch = tan(max(-0.35, min(0.3, asin(fwd.y)))), seen = vr || stage.bounds.width < 10 ? 0.75 : Float(stage.bounds.height / stage.bounds.width)
         // ไกลพอให้เห็นเต็มบานทั้งกว้างและสูง
-        let k = bigger; p.scale = k
+        let k = bigger; p.scale = k; p.stay = false; p.home = nil; p.close = poking && Engine.handy.contains(p.kind); resume = nil
         let d = min(2.2, max(1.05, Float(p.size.width) * k * Panel.unit * 0.58 / max(0.1, halfWidth), Float(p.size.height + 76) * k * Panel.unit * 0.55 / max(0.1, halfWidth * seen)))
-        pin(p, at: V3(eye.x + sin(dir) * d, eye.y + pitch * d + 0.024, eye.z - cos(dir) * d))
-        if let from { p.fly(from: p.root.convert(position: from, from: nil)) }
+        let at = V3(eye.x + sin(dir) * d, eye.y + pitch * d + 0.024, eye.z - cos(dir) * d)
+        if p.close {
+            for q in panels where q.close && q !== p && q.kind != .keys { send(q) }
+            p.home = (simd_float4x4(at, facing(at, eye: eye)), k); p.scale = k * arm / d; pin(p, at: within(dir, atan(pitch)), tilt: 1)
+            if prefs.touchTold < 3 { prefs.touchTold += 1; say("ยื่นนิ้วชี้ไปแตะหน้าต่างได้เลย ลากเพื่อเลื่อน", 7) }
+        } else { pin(p, at: at) }
+        dress(p); if let from { p.fly(from: p.root.convert(position: from, from: nil)) }
         remember()
     }
     private func addGlobe(_ p: Panel) {
@@ -943,7 +1146,11 @@ import Combine
         case "close": players[p.id]?.pause(); players[p.id] = nil; close(p)
         case "flip": let at = p.root.position(relativeTo: nil); p.rewind(); pin(p, at: at)
         case "move": lift(p, byHand: false); say("เดินไปตรงที่อยากวาง แล้วจีบหรือแตะจออีกครั้งเพื่อปัก", 8)
-        case "appsclose": closeMenu()
+        case "appsclose": dismissMenu()
+        case "reach": if p.close { p.stay = true; send(p) } else { p.stay = false; bring(p) }
+        case "touch": prefs.touch.toggle(); armNow = nil; panels.forEach { dress($0) }; prefs.touch ? bring(p) : panels.filter { $0.close }.forEach { send($0) }; p.redraw(); say(prefs.touch ? "หน้าต่างจะเปิดในระยะเอื้อม แตะด้วยนิ้วได้เลย" : "หน้าต่างจะเปิดไกลตัว ใช้เล็งแล้วจีบ", 4)
+        case "solid": prefs.look.solid.toggle(); p.redraw()
+        case "follow": prefs.look.follow.toggle(); armNow = nil; p.redraw()
         case "roomdim": prefs.dim = prefs.dim < 0.1 ? 0.3 : prefs.dim < 0.5 ? 0.6 : 0; if vr { tuneVR() }; p.redraw()
         case "aimmode": prefs.gaze.toggle(); p.redraw(); say(prefs.gaze ? "เล็งด้วยการมอง แล้วจีบ" : "เล็งด้วยมือ แล้วจีบ", 3)
         case "worldlist": open(.worlds)
@@ -972,7 +1179,7 @@ import Combine
         case "vr": toggleVR()
         case "fit": startFit()
         case "grab": let old = prefs.look; prefs.look = Fit.Look(); if vr { rescale(Float(prefs.look.big / old.big)); if old.wide != prefs.look.wide { swapEye() } }; tuneVR(); p.redraw(); say("กลับไปใช้ค่าของ Homido Grab ทุกค่าแล้ว", 3)
-        case "tab0", "tab1", "tab2": vrTab = Int(id.suffix(1)) ?? 0; p.redraw()
+        case "tab0", "tab1", "tab2", "tab3": vrTab = Int(id.suffix(1)) ?? 0; p.redraw()
         case "wide": prefs.look.wide.toggle(); if vr { swapEye() }; p.redraw()
         case "turn": prefs.look.turn.toggle(); tuneVR(); p.redraw()
         case "dwell": prefs.dwell.toggle(); p.redraw()
@@ -981,7 +1188,7 @@ import Combine
         case "coach": startCoach()
         case "coachskip": coach?.skip(CACurrentMediaTime()); p.redraw()
         case "coachend": prefs.coached = true; close(p); openMenu()
-        case "bubble": coach?.popped(CACurrentMediaTime()); p.flash("bubble"); p.redraw()
+        case "bubble": coach?.popped(CACurrentMediaTime(), finger: byFinger); p.flash("bubble"); p.redraw()
         case "reopen": reopen()
         case "newroom": say("กำลังเริ่มห้องใหม่ ขยับมือถือช้าๆ", 6); restartRoom()
         case "safe": prefs.safe = prefs.safe >= 4 ? 1 : prefs.safe * 2; p.redraw()
@@ -1093,7 +1300,7 @@ import Combine
     private var sized: Panel?, sizeStart: Float = 1
     @objc private func resize(_ g: UIPinchGestureRecognizer) {
         if g.state == .began, let r = ray(g.location(in: view)), let h = pick(r.0, r.1, slop: 40), !h.panel.bare { sized = h.panel; sizeStart = h.panel.scale }
-        if let p = sized { p.scale = min(2.6, max(0.45, sizeStart * Float(g.scale))) }
+        if let p = sized { p.scale = fair(p, sizeStart * Float(g.scale)) }
         if g.state == .ended || g.state == .cancelled { sized = nil }
     }
 
@@ -1164,13 +1371,13 @@ import Combine
                 b.text(r.2, CGRect(x: c.minX + 18, y: c.minY + 64, width: 160, height: 26), size: 16, color: dim)
                 b.text(r.3, CGRect(x: c.minX + 18, y: c.minY + 90, width: 160, height: 32), size: 21, weight: .semibold); b.spot(r.0, c, 26)
             }
-            for (i, x) in [("vrpage", "แว่น VR", "eyeglasses"), ("coach", "ฝึกใช้มือ", "hand.point.up.left.fill"), ("newroom", "เริ่มห้องใหม่", "arrow.triangle.2.circlepath")].enumerated() { b.button(x.0, CGRect(x: 24 + CGFloat(i) * 201.5, y: 392, width: 189, height: 52), title: x.1, icon: x.2, size: 17) }
-            b.text(health, CGRect(x: 24, y: 450, width: 592, height: 26), size: 17, weight: .semibold, align: .center)
-            b.text("ภาพ \(Int(fps.rounded()))/วิ · " + (prefs.hands ? "จับมือ \(Int(handRate.rounded()))/วิ (\(Int(handMs)) ms)" + (strangers > 0 ? " · ข้ามมือคนอื่น \(strangers)" : "") : "ระบบมือปิด") + (web.map { $0.rate > 0 ? " · เว็บ \(Int($0.rate.rounded()))/วิ (\(Int($0.cost)) ms)" : "" } ?? ""), CGRect(x: 24, y: 476, width: 592, height: 24), size: 14, color: dim, align: .center)
+            for (i, x) in [("touch", prefs.touch ? "แตะด้วยนิ้ว เปิด" : "แตะด้วยนิ้ว ปิด", "hand.tap.fill"), ("vrpage", "แว่น VR", "eyeglasses"), ("coach", "ฝึกใช้มือ", "hand.point.up.left.fill"), ("newroom", "เริ่มห้องใหม่", "arrow.triangle.2.circlepath")].enumerated() { b.button(x.0, CGRect(x: 24 + CGFloat(i % 2) * 302, y: 392 + CGFloat(i / 2) * 60, width: 290, height: 50), title: x.1, icon: x.2, size: 18, on: i == 0 && prefs.touch) }
+            b.text(health, CGRect(x: 24, y: 510, width: 592, height: 26), size: 17, weight: .semibold, align: .center)
+            b.text("ภาพ \(Int(fps.rounded()))/วิ · " + (prefs.hands ? "จับมือ \(Int(handRate.rounded()))/วิ (\(Int(handMs)) ms)" + (strangers > 0 ? " · ข้ามมือคนอื่น \(strangers)" : "") : "ระบบมือปิด") + (web.map { $0.rate > 0 ? " · เว็บ \(Int($0.rate.rounded()))/วิ (\(Int($0.cost)) ms)" : "" } ?? ""), CGRect(x: 24, y: 536, width: 592, height: 24), size: 14, color: dim, align: .center)
         case .coach: coach?.draw(b, beat: coachBeat, stuck: coach?.stuck(CACurrentMediaTime()) ?? false)
         case .vr:
             let l = prefs.look, soft = UIColor(white: 1, alpha: 0.12)
-            for (i, t) in Fit.Look.tabs.enumerated() { b.button("tab\(i)", CGRect(x: 24 + CGFloat(i) * 201.5, y: 82, width: 189, height: 44), title: t, size: 18, on: i == vrTab) }
+            for (i, t) in Fit.Look.tabs.enumerated() { b.button("tab\(i)", CGRect(x: 24 + CGFloat(i) * 150.5, y: 82, width: 140.5, height: 44), title: t, size: 18, on: i == vrTab) }
             for (i, k) in Fit.Look.knobs[vrTab].enumerated() {
                 let r = CGRect(x: 24 + CGFloat(i % 2) * 302, y: 138 + CGFloat(i / 2) * 92, width: 290, height: 84)
                 b.fill(r, 22, soft); b.rim(r, 22, strength: 0.4)
@@ -1181,8 +1388,11 @@ import Combine
             }
             let flips: [[(String, String, Bool)]] = [[("fit", "ปรับด้วยการเอียงหัว", false), ("grab", "ใช้ค่าเริ่มต้นทั้งหมด", false)],
                 [("wide", l.wide ? "กล้อง อัลตร้าไวด์" : "กล้อง ปกติ (เดินได้)", l.wide), ("turn", l.turn ? "หมุนภาพตามหัว เปิด" : "หมุนภาพตามหัว ปิด", l.turn)],
-                [("depth", l.deep ? "ภาพมีมิติ เปิด" : "ภาพมีมิติ ปิด", l.deep), ("dwell", prefs.dwell ? "จ้องเพื่อกด เปิด" : "จ้องเพื่อกด ปิด", prefs.dwell)]]
-            for (i, f) in flips[vrTab].enumerated() { b.button(f.0, CGRect(x: 24 + CGFloat(i) * 302, y: 416, width: 290, height: 46), title: f.1, size: 17, on: f.2) }
+                [("depth", l.deep ? "ภาพมีมิติ เปิด" : "ภาพมีมิติ ปิด", l.deep), ("dwell", prefs.dwell ? "จ้องเพื่อกด เปิด" : "จ้องเพื่อกด ปิด", prefs.dwell)],
+                [("touch", prefs.touch ? "แตะด้วยนิ้ว เปิด" : "แตะด้วยนิ้ว ปิด", prefs.touch), ("solid", l.solid ? "มือจริงมีมิติ เปิด" : "มือจริงมีมิติ ปิด", l.solid), ("follow", l.follow ? "ปรับระยะตามแขน เปิด" : "ปรับระยะตามแขน ปิด", l.follow)]]
+            let low = (flips[vrTab].count - 1) / 2
+            for (i, f) in flips[vrTab].enumerated() { b.button(f.0, CGRect(x: 24 + CGFloat(i % 2) * 302, y: 416 - CGFloat(low - i / 2) * 56, width: 290, height: 46), title: f.1, size: 17, on: f.2) }
+            if vrTab == 3 { b.text("ชี้นิ้วไปที่หน้าต่างไกลค้างไว้ หน้าต่างจะลอยเข้ามาให้แตะ", CGRect(x: 24, y: 246, width: 592, height: 30), size: 17, color: dim, align: .center) }
             b.button("vr", CGRect(x: 24, y: 472, width: 592, height: 50), title: vr ? "ออกจากโหมดแว่น" : "เข้าโหมดแว่น", icon: "eyeglasses", size: 19, prominent: true)
             b.text(eyesight, CGRect(x: 20, y: 527, width: 600, height: 42), size: 15, color: dim, align: .center, lines: 2)
         default: break
@@ -1278,7 +1488,7 @@ import Combine
         func pinch() async { await fingers(FakeCamera.sidePinch, 5); for _ in 0..<4 { await step() }; await fingers(FakeCamera.sideOpen, 5); for _ in 0..<4 { await step() } }
         func note(_ ok: Bool, _ s: String) { log.append((ok ? "ผ่าน " : "ไม่ผ่าน ") + s) }
         startCoach(); for _ in 0..<60 where coach?.step == .show { await step() }
-        note(coach?.step == .pinch, "ยกมือ"); var n = 0
+        note(coach?.step == .touch, "ยกมือ"); coach?.skip(CACurrentMediaTime()); redraw(.coach); var n = 0
         for _ in 0..<6 where coach?.step == .pinch { n += 1; await pinch() }
         note(coach?.step == .pop && n == 3, "จีบ 3 ใน \(n) ครั้ง (แต้มต่อ \(String(format: "%.1f", prefs.personal)))"); n = 0
         for _ in 0..<9 where coach?.step == .pop { n += 1; _ = await reach { spot(panel(.coach), "bubble") }; await pinch() }
@@ -1330,8 +1540,8 @@ import Combine
             var raws: [HandRaw] = []
             for k in 0..<Int.random(in: 0...2) {
                 let at = CGPoint(x: v.width * CGFloat.random(in: 0.1...0.9), y: v.height * CGFloat.random(in: 0.2...0.9)), size = CGFloat.random(in: 60...240)
-                let h = HandLogic.pose(at, size, shapes[(n / 6 + k) % 6], left: k == 1), z: Float? = Bool.random() ? nil : Float.random(in: 0.1...1.4)
-                var r = HandRaw(points: h.points, right: Bool.random(), time: t, tipDepth: z); r.sure = (0..<21).map { _ in Float.random(in: 0...1) }; raws.append(r)
+                let h = HandLogic.pose(at, size, shapes[(n / 6 + k) % 6], left: k == 1)
+                var r = HandRaw(points: h.points, right: Bool.random(), time: t); r.scale = Float.random(in: 0.5...2); r.sure = (0..<21).map { _ in Float.random(in: 0...1) }; raws.append(r)
             }
             handResult(raws, 5, Bool.random() ? HandBrain.Report() : nil)
         }
@@ -1374,6 +1584,84 @@ import Combine
         }
     }
     #endif
+    #if targetEnvironment(simulator)
+    /// มือจำลองเอื้อมไปแตะหน้าต่างในสามมิติจริงๆ: กดปุ่ม ลากหน้าเว็บ กดลิงก์ ส่งหน้าต่างกลับแล้วเรียกเข้ามา และพิมพ์ ตรวจผลทีละขั้น
+    @_optimize(none) private func demoPoke() async {
+        view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
+        prefs.look = Fit.Look(); prefs.touch = true; prefs.touchTold = 9; demoWide = true; demoMute = true; ready = true; setVR(true); try? await Task.sleep(nanoseconds: 400_000_000)
+        let neck = stereo.renderer.neck, begin = CACurrentMediaTime(), stand = simd_quatf(angle: -Float.pi / 2, axis: V3(1, 0, 0)), hold = simd_quatf(angle: -Float.pi / 2, axis: V3(0, 0, 1)), back = stand.inverse, away = hold.inverse
+        Task.detached(priority: .high) { // หัวส่ายนิดๆ ตลอด
+            while !Task.isCancelled {
+                let t = CACurrentMediaTime(), s = Float(t - begin), h = simd_quatf(angle: 0.012 * sinf(1.7 * s), axis: V3(0, 1, 0)) * simd_quatf(angle: 0.008 * sinf(1.2 * s), axis: V3(1, 0, 0)), q: simd_quatf = back * h * away
+                neck.add(t, q, down: q.inverse.act(V3(0, 0, -1)), left: false); try? await Task.sleep(nanoseconds: 9_000_000)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let f = Float(FakeCamera.W) / 2 / 1.33, glass = Lens(fx: f, fy: f, cx: Float(FakeCamera.W) / 2, cy: Float(FakeCamera.H) / 2); var log: [String] = [], tip = eye + V3(0.05, -0.15, -0.3)
+        func note(_ ok: Bool, _ s: String) { log.append((ok ? "ผ่าน " : "ไม่ผ่าน ") + s); print("POKE " + (ok ? "ผ่าน " : "ไม่ผ่าน ") + s) }
+        /// หนึ่งภาพ: วาดมือที่ปลายนิ้วอยู่ตรงนั้นลงภาพกล้อง แล้วส่งจุดบนมือเข้าระบบ
+        func frame(_ at: V3, _ shape: HandShapes.Shape = HandShapes.point) async {
+            tip = at; let t = CACurrentMediaTime(); guard let q = neck.at(t - late) else { return }
+            let e = pivot + q.act(Neck.reach), v = q.inverse.act(at - e), z = max(0.1, -v.z), l = prefs.look, u = v.x / z + Float(l.sideX) / 1000 / z, w = -v.y / z + Float(l.sideY) / 1000 / z, size = f * 0.092 / z
+            var hand = FakeCamera.Hand(shape: shape, at: .zero, size: CGFloat(size)); let end = hand.points, tx = end[8].x + (end[8].x - end[7].x) * 0.25, ty = end[8].y + (end[8].y - end[7].y) * 0.25
+            hand.at = CGPoint(x: CGFloat(glass.cx + u * f) - tx, y: CGFloat(glass.cy + w * f) - ty)
+            let list = [hand], got = await Task.detached(priority: .userInitiated) { FakeCamera.buffer(FakeCamera.picture(list)) }.value; guard let b = got else { return }
+            let shot = WideEye.Shot(pixel: b, time: t, lens: glass, hd: false); wideEye.fake(shot)
+            guard let (d, p) = wideView(shot) else { return }
+            let s = view.bounds.size, pts = hand.points.map { q -> CGPoint in let a = CGPoint(x: q.x / CGFloat(FakeCamera.W), y: q.y / CGFloat(FakeCamera.H)).applying(d); return CGPoint(x: a.x * s.width, y: a.y * s.height) }
+            var r = HandRaw(points: pts, right: true, time: t, pose: p); r.id = 1; r.far = z; if let g = r.reach() { r.scale = z / max(0.05, g.tip) }
+            handResult([r], 5, HandBrain.Report()); let left = 0.033 - (CACurrentMediaTime() - t); if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+        }
+        func spot(_ p: Panel?, _ id: String) -> V3? { guard let p, let s = p.spots.first(where: { $0.id == id }) else { return nil }; return at(p, CGPoint(x: s.rect.midX, y: s.rect.midY)) }
+        func at(_ p: Panel, _ q: CGPoint) -> V3 { p.root.convert(position: p.local(q) * p.scale, to: nil) }
+        /// ปลายนิ้วอยู่หน้าจุดนั้น gap เมตร ตามแนวสายตา
+        func before(_ w: V3, _ gap: Float) -> V3 { let v = w - eye, l = simd_length(v); return eye + v * ((l - gap) / l) }
+        func go(_ to: V3, _ n: Int) async { let from = tip; for k in 1...n { let a = Float(k) / Float(n), s = a * a * (3 - 2 * a); await frame(from + (to - from) * s) } }
+        func rest(_ n: Int) async { for _ in 0..<n { await frame(tip) } }
+        /// จ่อ 7 ซม. พุ่งเข้าไปเลยแผ่น 1.2 ซม. ค้าง แล้วดึงกลับ
+        func poke(_ w: V3?, shot: String? = nil) async {
+            guard let w else { return }
+            await go(before(w, 0.07), 14); await rest(5); if let s = shot { Shot.want = s + "-hover" }; await rest(4)
+            for g: Float in [0.058, 0.04, 0.02, 0.004, -0.008, -0.012] { await frame(before(w, g)) }; if let s = shot { Shot.want = s + "-touch" }; await rest(4)
+            for g: Float in [-0.002, 0.018, 0.04, 0.06, 0.075] { await frame(before(w, g)) }
+        }
+        open(.settings); try? await Task.sleep(nanoseconds: 900_000_000); guard let set = panel(.settings) else { note(false, "เปิดตั้งค่า"); return }
+        note(set.close && abs(simd_distance(set.root.position(relativeTo: nil), eye) - 0.42) < 0.02, "หน้าต่างเปิดในระยะเอื้อม \(Int(simd_distance(set.root.position(relativeTo: nil), eye) * 100)) ซม. ปุ่มเล็กสุด \(Int((set.spots.map { min($0.rect.width, $0.rect.height) }.filter { $0 > 34 }.min() ?? 0) * CGFloat(set.scale))) มม.")
+        let was = prefs.stride; await poke(spot(set, "stride"), shot: "button"); await rest(4)
+        note(prefs.stride != was, "แตะปุ่ม ก้าว ×\(Int(was)) เป็น ×\(Int(prefs.stride))")
+        // ส่งหน้าต่างกลับ แล้วชี้ค้างให้ลอยเข้ามา
+        await poke(spot(set, "reach")); await rest(6)
+        note(!set.close, "ส่งหน้าต่างกลับไป \(Int(simd_distance(set.root.position(relativeTo: nil), eye) * 100)) ซม."); set.stay = false
+        let mid = CGPoint(x: 320, y: 230); let far = at(set, mid); await go(before(far, simd_distance(far, eye) - 0.36), 12); await rest(26)
+        note(set.close, "ชี้ค้างแล้วลอยเข้ามา \(Int(simd_distance(set.root.position(relativeTo: nil), eye) * 100)) ซม."); close(set)
+        // หน้าเว็บ: ลากแล้วเนื้อหาติดนิ้ว แตะลิงก์
+        open(.web); web?.web.loadHTMLString("<meta name=viewport content='width=device-width,initial-scale=1'><title>ทดสอบแตะ</title><body style='margin:0;font:22px sans-serif;background:#fff'><button id=b onclick=\"this.textContent='กดแล้ว'\" style='display:block;margin:20px;width:300px;height:90px;font:24px sans-serif'>ปุ่มในเว็บ</button>" + (1...60).map { "<p style='margin:14px 20px'>บรรทัดที่ \($0) ลากด้วยนิ้วแล้วข้อความต้องติดไปกับนิ้ว</p>" }.joined(), baseURL: URL(string: "https://example.com"))
+        for _ in 0..<70 { await frame(eye + V3(0.1, -0.2, -0.3), HandShapes.open) }
+        guard let page = panel(.web), let w = web else { note(false, "เปิดเว็บ"); return }
+        let k = CGFloat(1.3), link = CGPoint(x: 8 + 170 * k, y: 8 + 65 * k); await poke(at(page, link), shot: "link"); await rest(12)
+        let said = try? await w.web.evaluateJavaScript("document.getElementById('b').textContent") as? String; note(said == "กดแล้ว", "แตะปุ่มในเว็บ \(said ?? "-")")
+        let a = CGPoint(x: 430, y: 400), c = CGPoint(x: 430, y: 160); await go(before(at(page, a), 0.06), 12); for g: Float in [0.045, 0.028, 0.01, -0.006, -0.012] { await frame(before(at(page, a), g)) }; await rest(2)
+        for n in 1...16 { let s = CGFloat(n) / 16; await frame(before(at(page, CGPoint(x: 430, y: a.y + (c.y - a.y) * s)), -0.012)); if n == 10 { Shot.want = "drag" } }
+        await rest(8)
+        let moved = w.web.scrollView.contentOffset.y, want = (a.y - c.y) / k; for g: Float in [0.0, 0.02, 0.05, 0.08] { await frame(before(at(page, c), g)) }; await rest(10)
+        note(abs(moved - want) < want * 0.12, "ลากเว็บ เลื่อน \(Int(moved)) จากที่นิ้วลาก \(Int(want))")
+        // พิมพ์
+        openKeys(.address); for _ in 0..<14 { await frame(eye + V3(0.1, -0.2, -0.28)) }
+        for ch in ["h", "i"] { await poke(spot(keys?.panel, "k=" + ch), shot: ch == "h" ? "key" : nil) }
+        await rest(4); note(keys?.text == "hi", "พิมพ์ hi ได้ \(keys?.text ?? "-")")
+        openMenu(); for _ in 0..<30 { await frame(eye + V3(0.1, -0.18, -0.28)) }
+        await poke(spot(launcher.panel, "app:settings"), shot: "app"); await rest(12)
+        note(panel(.settings)?.close == true && !launcher.isOpen, "แตะไอคอนแอป"); Shot.want = "opened"; await rest(10)
+        // ออกแล้วเข้าแว่นใหม่ทั้งที่กำลังวาดแยกสองตาอยู่
+        for i in 1...2 {
+            let was = easel?.pair == true; setVR(false); try? await Task.sleep(nanoseconds: 1_500_000_000); let out = !wideOn; setVR(true); try? await Task.sleep(nanoseconds: 300_000_000)
+            let t0 = CACurrentMediaTime(), n0 = stereo.renderer.frames; while CACurrentMediaTime() - t0 < 8 { await frame(eye + V3(0.08, -0.16, -0.3)) }
+            note(was && out && wideOn && easel?.pair == true && stereo.renderer.frames > n0 + 20, "ออกเข้าแว่นรอบ \(i) วาดต่อได้ \(stereo.renderer.frames - n0) ภาพ แยกสองตา \(easel?.pair == true)")
+        }
+        Shot.want = "again"; print("POKE จบ " + log.joined(separator: " · "))
+        while true { await frame(eye + V3(0.08, -0.16, -0.3)) }
+    }
+    #endif
     func demo(_ name: String) {
         setvbuf(stdout, nil, _IONBF, 0)
         let cam = PerspectiveCamera(); cam.camera.fieldOfViewInDegrees = 50; cam.camera.near = 0.02; cam.camera.far = 900
@@ -1388,7 +1676,7 @@ import Combine
             case "clock": open(.clock)
             case "vrpage": open(.vr)
             case "vrmenu": openMenu(); setVR(true)
-            case "vrset0", "vrset1", "vrset2": vrTab = Int(name.suffix(1)) ?? 0; open(.vr)
+            case "vrset0", "vrset1", "vrset2", "vrset3": vrTab = Int(name.suffix(1)) ?? 0; open(.vr)
             #if targetEnvironment(simulator)
             case "vrwide", "vrglobe", "vrcycle", "vrwmenu", "vrwworld", "vrwweb", "vrwkeys": // กล้องอัลตร้าไวด์: ภาพกล้องจำลองต้องอยู่หลังหน้าต่าง ไม่ใช่พื้นดำ vrcycle = เข้าออกแว่นซ้ำๆ
                 view.scene.anchors.filter { $0.name == "room" }.forEach { $0.removeFromParent() }
@@ -1403,6 +1691,7 @@ import Combine
                     print("CYCLE \(i) อัลตร้าไวด์ \(on) วาดไป \(drawn) ภาพ ออกแล้ว \(!vr && !wideOn) หน้าต่าง \(panels.filter { $0.anchor != nil }.count)/\(panels.count) อยู่ในฉาก \(panels.filter { $0.root.scene === view.scene }.count)")
                 }
             case "vrwhand": await demoHead()
+            case "vrwpoke": await demoPoke()
             #endif
             case "vrfit1", "vrfit2", "vrfit3": // หน้าปรับแว่นทีละขั้น
                 startFit(); for _ in 1..<(Int(name.suffix(1)) ?? 1) { try? await Task.sleep(nanoseconds: 900_000_000); nextFit() }
@@ -1469,7 +1758,7 @@ import Combine
             case "apps", "vrapps": openMenu(); if name == "vrapps" { setVR(true) }
             case "apps2": previous = [SavedWindow(kind: "clock", scale: 1), SavedWindow(kind: "weather", scale: 1), SavedWindow(kind: "script", scale: 0.9)]; openMenu()
             case "reopen": previous = [SavedWindow(kind: "clock", scale: 1), SavedWindow(kind: "weather", scale: 1), SavedWindow(kind: "script", scale: 0.9)]; openMenu(); try? await Task.sleep(nanoseconds: 1_200_000_000); activate(launcher.panel, "reopen", .zero)
-            case "coach0", "coach1", "coach2", "coach3", "coach4", "coach5", "vrcoach":
+            case "coach0", "coach1", "coach2", "coach3", "coach4", "coach5", "coach6", "vrcoach":
                 startCoach(); for _ in 0..<(Int(name.suffix(1)) ?? 1) { coach?.skip(CACurrentMediaTime()) }; if name == "coach1" { coachBeat = 1 }; redraw(.coach); if name == "vrcoach" { setVR(true) }
             case "monkey": await monkey()
             case "play": await play()
@@ -1550,7 +1839,7 @@ extension Engine {
         guard regather else { return }
         regather = false; let menu = launcher.isOpen, w = worldIndex
         for p in panels where p.kind == .keys { close(p) }
-        gather(quiet: true); if menu || panels.isEmpty { openMenu() }; if w >= 0 { enter(w) }
+        let r = resume; gather(quiet: true); resume = r; if menu || panels.isEmpty { openMenu(); resume = resume ?? r } else { comeBack() }; if w >= 0 { enter(w) }
     }
     /// ลืมห้องเดิมแล้วเริ่มนับตำแหน่งใหม่ หน้าต่างที่เปิดอยู่จะมาเรียงตรงหน้าเมื่อกล้องพร้อม
     private func restartRoom() {
@@ -1571,7 +1860,7 @@ extension Engine {
     /// มีสายเข้าหรือออกจากแอป: วางของในมือลงก่อน และจำหน้าต่างไว้
     private func pause() {
         if carrying != nil { drop() }
-        held = nil; zoomer = nil; endScroll(CACurrentMediaTime()); hands.forEach { $0.reset() }; palm.reset(); dropFinger(0); dropFinger(1); drawHands(); remember()
+        held = nil; zoomer = nil; endScroll(CACurrentMediaTime()); hands.forEach { $0.reset() }; palm.reset(); dropFingers(); drawHands(); remember()
         brain.forget(); if learned > 0 { prefs.handScale = learned }
     }
     /// หน่วยความจำใกล้เต็ม: ทิ้งของที่สร้างใหม่ได้
@@ -1581,7 +1870,7 @@ extension Engine {
     private func remember() {
         guard ready, !isDemo else { return }
         let keep: Set<Kind> = [.script, .clock, .timer, .weather, .globe, .web, .worlds]; var list: [SavedWindow] = []
-        for p in panels where keep.contains(p.kind) { list.append(SavedWindow(kind: p.kind.rawValue, scale: p.scale / bigger, url: p.kind == .web && web?.atHome == false ? web?.web.url?.absoluteString : nil)) }
+        for p in panels where keep.contains(p.kind) { list.append(SavedWindow(kind: p.kind.rawValue, scale: (p.home?.scale ?? (p.close ? p.scale * 1.15 / arm : p.scale)) / bigger, url: p.kind == .web && web?.atHome == false ? web?.web.url?.absoluteString : nil)) }
         if list.isEmpty, !previous.isEmpty { return } // ยังไม่ได้เปิดอะไรเลย อย่าเพิ่งทิ้งรายการครั้งก่อน
         SavedWindow.save(list)
     }
@@ -1651,7 +1940,7 @@ extension Engine {
     }
 
     // หน้าฝึกใช้มือ
-    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime()); open(.coach) }
+    func startCoach() { if let p = panel(.coach) { close(p) }; closeMenu(); hudHidden = true; coach = Coach(now: CACurrentMediaTime(), pokeable: poking); open(.coach) }
     private func stepCoach(_ now: Double) {
         guard coach != nil else { return }
         let old = coach?.step

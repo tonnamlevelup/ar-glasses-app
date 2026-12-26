@@ -23,6 +23,8 @@ final class StereoRenderer: @unchecked Sendable {
         var k = SIMD2<Float>(0.376, 0.501), mid = SIMD2<Float>(0.5, 0.5), off = SIMD2<Float>(0, 0)
         var light: Float = 1, fine: Float = 1 / 1920
         var hd: Int32 = 0, clear: Int32 = 0, cut: Int32 = 1, full: Int32 = 0
+        var own0 = SIMD4<Float>(0, 0, 0, 0), own1 = SIMD4<Float>(0, 0, 0, 0), move = SIMD4<Float>(0, 0, 0, 0)
+        var pair: Int32 = 0
     }
     struct Plane { var origin = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), forward = SIMD4<Float>() }
     private var planes: [Plane] = [], ground: Plane?
@@ -32,7 +34,7 @@ final class StereoRenderer: @unchecked Sendable {
     private var pipe: MTLComputePipelineState?, pipeWide: MTLComputePipelineState?
     private let lock = NSLock()
     private var params = Params()
-    private var hands: [MTLTexture] = [], handIndex = 0, blank: MTLTexture?, masks: [MTLTexture] = [], maskIndex = 0, handTime: Double?
+    private var hands: [MTLTexture] = [], handIndex = 0, blank: MTLTexture?, masks: [MTLTexture] = [], maskIndex = 0, handTime: Double?, seats: [(sheet: Sheet, flow: SIMD2<Float>)?] = [], bare = false
     private(set) var frames = 0
     private var drewWide = false
     /// ไจโรกับเวลาที่ถ่ายภาพที่กำลังจะวาด ใช้หมุนภาพตามหัวก่อนขึ้นจอ
@@ -44,15 +46,18 @@ final class StereoRenderer: @unchecked Sendable {
     /// ทิศของหัวจากเซนเซอร์ ใช้แทน ARKit
     let neck = Neck()
     private struct Room { let luma: MTLTexture, tone: MTLTexture, hold: [CVMetalTexture], time: Double, p: RoomParams }
-    private var room: Room?, cache: CVMetalTextureCache?, look = Fit.Look(), flipped = false, late = 0.0
+    /// ภาพห้องล่าสุด กับภาพก่อนหน้าไม่กี่ภาพ มือที่วางตามความลึกจริงตัดมาจากภาพเดียวกับที่ตัวจับมือเห็น ขอบจึงตรงเสมอ
+    private var room: Room?, past: [Room] = [], cache: CVMetalTextureCache?, look = Fit.Look(), flipped = false, late = 0.0
     var usableWide: Bool { pipeWide != nil && probe != nil }
+    /// มีภาพห้องมาแล้วหรือยัง
+    var roomy: Bool { lock.lock(); defer { lock.unlock() }; return room != nil }
     /// การ์ดจอเขียนบอกว่าภาพของแอปมีช่องโปร่งใสจริงไหม บางเครื่องให้ภาพแบบที่ไม่มี
     private var probe: MTLBuffer?, glassy = false, flatDepth: MTLTexture?
     /// ค่าจากหน้าตั้งค่า และภาพกล้องเก่ากว่าเวลาที่แจ้งกี่วินาที
     func tune(_ l: Fit.Look, flipped f: Bool, late t: Double) { lock.lock(); look = l; flipped = f; late = t; lock.unlock() }
     /// ภาพใหม่จากกล้อง เรียกบนเธรดของกล้องได้เลย ใช้หน่วยความจำก้อนเดียวกับกล้อง ไม่ต้องคัดลอก
     func setRoom(_ s: WideEye.Shot?) {
-        guard let s, let device else { lock.lock(); room = nil; lock.unlock(); return }
+        guard let s, let device else { lock.lock(); room = nil; past = []; lock.unlock(); return }
         if cache == nil { CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) }
         guard let cache else { return }
         let w = CVPixelBufferGetWidth(s.pixel), h = CVPixelBufferGetHeight(s.pixel)
@@ -64,7 +69,7 @@ final class StereoRenderer: @unchecked Sendable {
         var p = RoomParams(); let W = Float(w), H = Float(h), span = Float(l.span)
         p.k = SIMD2<Float>(s.lens.fx / W, s.lens.fy / H) / span * sign; p.mid = SIMD2<Float>(s.lens.cx / W, s.lens.cy / H)
         p.off = SIMD2<Float>(Float(l.sideX), Float(l.sideY)) / 1000 * sign; p.light = Float(l.light); p.fine = 1 / W; p.hd = s.hd ? 1 : 0
-        let r = Room(luma: y, tone: c, hold: [a, b], time: s.time, p: p); lock.lock(); room = r; lock.unlock()
+        let r = Room(luma: y, tone: c, hold: [a, b], time: s.time, p: p); lock.lock(); room = r; past.append(r); if past.count > 3 { past.removeFirst() }; lock.unlock()
     }
     var usable: Bool { pipe != nil }
 
@@ -86,32 +91,38 @@ final class StereoRenderer: @unchecked Sendable {
     /// อัปเดตภาพมือที่วาดทับ seen = เวลาที่กล้องอัลตร้าไวด์เห็นมือ (nil = โหมดกล้อง ARKit)
     func setHands(_ a: HandArt, view: CGSize, distance: Float, seen: Double? = nil) {
         guard !a.isEmpty, view.width > 1 else { change { $0.hand = 0 }; return }
-        if seen != nil { punch(a, view) }
-        paint(view, distance, wide: seen == nil ? 800 : 1600) { c in
-            for h in a.hands { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid, real: a.real); c.restoreGState() }
+        // เขียนลงแผ่นที่ยังไม่ได้ใช้ให้เสร็จก่อน แล้วสลับพร้อมกันทีเดียว รูปมือ เวลา และความลึกจะเป็นของภาพเดียวกันเสมอ
+        let cut = seen == nil ? nil : punch(a, view)
+        // มือทุกข้างวางตามความลึกจริง และไม่มีปุ่มหรือลำแสง: ไม่ต้องวาดเส้นทับเลย
+        let plain = !a.hands.isEmpty && a.hands.indices.allSatisfy { a.seat($0) != nil } && a.extrasBox == nil
+        let ink = plain ? nil : paint(view, wide: seen == nil ? 800 : 1600) { c in
+            for (i, h) in a.hands.enumerated() where a.seat(i) == nil { c.saveGState(); c.clip(to: HandArt.box(h.state)); HandArt.hand(c, h.state, h.pinching, solid: a.solid, real: a.real); c.restoreGState() }
             UIGraphicsPushContext(c); a.extras(c); UIGraphicsPopContext()
         }
-        lock.lock(); handTime = seen; lock.unlock()
+        lock.lock(); if let cut { maskIndex = cut }; if let ink { handIndex = ink }
+        handTime = seen; bare = plain; seats = seen == nil || a.solid ? [] : a.hands.indices.map { a.seat($0) }; if plain || ink != nil { params.hand = 1 / max(0.2, distance) }; lock.unlock()
     }
-    /// รูปมือสำหรับเจาะหน้าต่าง ให้เห็นมือจริงอยู่ข้างหน้า
-    private func punch(_ a: HandArt, _ view: CGSize) {
-        guard let device else { return }
-        let w = 800, k = 800 / view.width, n = Int((view.height * k).rounded())
-        guard n > 8, let c = CGContext(data: nil, width: w, height: n, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-        c.translateBy(x: 0, y: CGFloat(n)); c.scaleBy(x: k, y: -k); if !a.solid { for h in a.hands { HandArt.shape(c, h.state) } }
+    /// รูปมือสำหรับตัดภาพมือจริงมาวางหน้าหน้าต่าง ช่องแดง = มือแรก เขียว = มือที่สอง น้ำเงิน = ทั้งคู่แบบกว้างกว่าจริง ไว้ลบมือที่ติดมากับภาพห้อง
+    private func punch(_ a: HandArt, _ view: CGSize) -> Int? {
+        guard let device else { return nil }
+        let w = 1000, k = CGFloat(w) / view.width, n = Int((view.height * k).rounded()), rgb = CGColorSpaceCreateDeviceRGB()
+        guard n > 8, let c = CGContext(data: nil, width: w, height: n, bitsPerComponent: 8, bytesPerRow: w * 4, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        c.translateBy(x: 0, y: CGFloat(n)); c.scaleBy(x: k, y: -k); c.setBlendMode(.plusLighter)
+        func ink(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(colorSpace: rgb, components: [r, g, b, 1]) ?? UIColor.black.cgColor }
+        if !a.solid { for (i, h) in a.hands.prefix(2).enumerated() { HandArt.shape(c, h.state, i == 0 ? ink(1, 0, 0) : ink(0, 1, 0)); if a.seat(i) != nil { HandArt.shape(c, h.state, ink(0, 0, 1), grow: 1.32) } } }
         lock.lock(); defer { lock.unlock() }
         if masks.first.map({ $0.height != n }) ?? true {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: n, mipmapped: false); d.usage = .shaderRead
-            masks = (0..<4).compactMap { _ in device.makeTexture(descriptor: d) }; maskIndex = 0
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: n, mipmapped: false); d.usage = .shaderRead
+            masks = (0..<6).compactMap { _ in device.makeTexture(descriptor: d) }; maskIndex = 0
         }
-        guard !masks.isEmpty, let data = c.data else { return }
-        maskIndex = (maskIndex + 1) % masks.count
-        masks[maskIndex].replace(region: MTLRegionMake2D(0, 0, w, n), mipmapLevel: 0, withBytes: data, bytesPerRow: c.bytesPerRow)
+        guard !masks.isEmpty, let data = c.data else { return nil }
+        let i = (maskIndex + 1) % masks.count
+        masks[i].replace(region: MTLRegionMake2D(0, 0, w, n), mipmapLevel: 0, withBytes: data, bytesPerRow: c.bytesPerRow); return i
     }
     /// คำแนะนำตอนปรับแว่น อยู่ใต้ลายเส้น
     func setNote(_ title: String, _ how: String, _ value: String, view: CGSize) {
         guard view.width > 1 else { return }
-        paint(view, 1, wide: 800) { c in
+        let ink = paint(view, wide: 800) { c in
             UIGraphicsPushContext(c); defer { UIGraphicsPopContext() }
             let w: CGFloat = 470, r = CGRect(x: (view.width - w) / 2, y: view.height * 0.79, width: w, height: view.height * 0.19)
             UIColor(white: 0.08, alpha: 0.92).setFill(); UIBezierPath(roundedRect: r, cornerRadius: 26).fill()
@@ -121,22 +132,22 @@ final class StereoRenderer: @unchecked Sendable {
                 NSAttributedString(string: t, attributes: [.font: Board.font(size, .semibold), .foregroundColor: color, .paragraphStyle: mid]).draw(in: CGRect(x: r.minX + 8, y: r.minY + y, width: w - 16, height: size * 1.5))
             }
         }
+        lock.lock(); if let ink { handIndex = ink; params.hand = 1 }; bare = false; seats = []; lock.unlock()
     }
-    /// แผ่นใสขนาดเท่าภาพกล้อง วาดทับหลังแก้ความโค้งแล้ว
-    private func paint(_ view: CGSize, _ distance: Float, wide w: Int, _ draw: (CGContext) -> Void) {
-        guard let device else { return }
+    /// แผ่นใสขนาดเท่าภาพกล้อง วาดทับหลังแก้ความโค้งแล้ว คืนหมายเลขแผ่นที่เพิ่งวาด
+    private func paint(_ view: CGSize, wide w: Int, _ draw: (CGContext) -> Void) -> Int? {
+        guard let device else { return nil }
         let k = CGFloat(w) / view.width, n = Int((view.height * k).rounded())
-        guard n > 8, let c = CGContext(data: nil, width: w, height: n, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+        guard n > 8, let c = CGContext(data: nil, width: w, height: n, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         c.translateBy(x: 0, y: CGFloat(n)); c.scaleBy(x: k, y: -k); draw(c)
         lock.lock(); defer { lock.unlock() }
         if hands.first.map({ $0.height != n || $0.width != w }) ?? true {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: n, mipmapped: false); d.usage = .shaderRead
             hands = (0..<4).compactMap { _ in device.makeTexture(descriptor: d) }; handIndex = 0
         }
-        guard !hands.isEmpty, let data = c.data else { return }
-        handIndex = (handIndex + 1) % hands.count
-        hands[handIndex].replace(region: MTLRegionMake2D(0, 0, w, n), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
-        params.hand = 1 / max(0.2, distance)
+        guard !hands.isEmpty, let data = c.data else { return nil }
+        let i = (handIndex + 1) % hands.count
+        hands[i].replace(region: MTLRegionMake2D(0, 0, w, n), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4); return i
     }
 
     /// ตัวเรียกต้องไม่ผูกกับเธรดหลัก เพราะ RealityKit เรียกจากเธรดเรนเดอร์
@@ -155,10 +166,10 @@ final class StereoRenderer: @unchecked Sendable {
         let m = x.projection; var g = pack(); g.p.tanHalf = SIMD2(1 / abs(m.columns.0.x), 1 / abs(m.columns.1.y)); g.p.proj = SIMD2(m.columns.2.z, m.columns.3.z)
         draw(x.commandBuffer, g, color: x.sourceColorTexture, depth: x.sourceDepthTexture)
     }
-    /// วาดสองตาจากภาพของแอปหนึ่งภาพ depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
-    func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, depth: (any MTLTexture)?, card: Card? = nil) {
+    /// วาดสองตาจากภาพของแอปหนึ่งภาพ right = ภาพที่วาดจากตาขวาแยกต่างหาก (color จึงเป็นของตาซ้าย) depth = nil ถ้าไม่มีภาพความลึก card = ผลลองวาดของ Canvas (nil = ภาพจาก ARView)
+    func draw(_ b: any MTLCommandBuffer, _ g: Pack, color: any MTLTexture, right: (any MTLTexture)? = nil, depth: (any MTLTexture)?, card: Card? = nil) {
         var p = g.p, list = g.list; let floor = g.floor, shot = g.shot
-        lock.lock(); let hand = hands.isEmpty ? blank : hands[handIndex], mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late, vivid = card?.p3 ?? p3; lock.unlock()
+        lock.lock(); let hand = hands.isEmpty || bare ? blank : hands[handIndex], sit = seats, old = handTime.flatMap { t in past.last { abs($0.time - t) < 0.002 } }, mask = masks.isEmpty ? blank : masks[maskIndex], back = room, seen = handTime, turning = look.turn, behind = self.late, vivid = card?.p3 ?? p3; lock.unlock()
         if back != nil, !drewWide { drewWide = true; Trace.mark("กว้าง: วาดห้องครั้งแรก \(color.width)x\(color.height)") }
         let wide = p.test == 0 && pipeWide != nil ? back : nil // หน้าปรับแว่นเป็นลายเส้นล้วน ไม่ต้องใช้ภาพกล้อง
         guard let pipe = wide == nil ? pipe : pipeWide, let hand, let mask, p.size.x > 8, let out = metal.nextDrawable(), let e = b.makeComputeCommandEncoder() else { return }
@@ -177,10 +188,13 @@ final class StereoRenderer: @unchecked Sendable {
             let a = rows(from), c = rows(wide.time - behind), h = rows(seen.map { $0 - behind } ?? from); var r = wide.p
             p.turn0 = a[0]; p.turn1 = a[1]; p.turn2 = a[2]; r.cam0 = c[0]; r.cam1 = c[1]; r.cam2 = c[2]; r.han0 = h[0]; r.han1 = h[1]; r.han2 = h[2]
             if probe?.contents().load(as: UInt32.self) == 1 { glassy = true }
-            r.clear = card?.clear ?? glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
+            r.pair = right != nil ? 1 : 0; e.setTexture(right ?? color, index: 9); r.clear = card?.clear ?? glassy ? 1 : 0; r.full = floor != nil ? 1 : 0; r.cut = seen != nil && !masks.isEmpty ? 1 : 0
+            // มือที่วางตามความลึกจริง: เลื่อนไปดักตำแหน่งในภาพห้องล่าสุดด้วยความเร็วของนิ้ว จะได้ไม่ช้ากว่าห้อง
+            let cut = old ?? wide, gone = Float(max(0, min(0.05, wide.time - cut.time)))
+            for (i, s) in sit.prefix(2).enumerated() { if let s { let o = SIMD4<Float>(s.sheet.c, 1), f = s.flow * gone; if i == 0 { r.own0 = o; r.move.x = f.x; r.move.y = f.y } else { r.own1 = o; r.move.z = f.x; r.move.w = f.y } } }
             e.setBuffer(probe, offset: 0, index: 3)
-            e.setTexture(wide.luma, index: 4); e.setTexture(wide.tone, index: 5); e.setTexture(mask, index: 6); e.setBytes(&r, length: MemoryLayout<RoomParams>.stride, index: 2)
-            let hold = wide.hold; b.addCompletedHandler { _ in _ = hold } // เก็บภาพกล้องไว้จนการ์ดจอใช้เสร็จ
+            e.setTexture(wide.luma, index: 4); e.setTexture(wide.tone, index: 5); e.setTexture(mask, index: 6); e.setTexture(cut.luma, index: 7); e.setTexture(cut.tone, index: 8); e.setBytes(&r, length: MemoryLayout<RoomParams>.stride, index: 2)
+            let hold = wide.hold + cut.hold; b.addCompletedHandler { _ in _ = hold } // เก็บภาพกล้องไว้จนการ์ดจอใช้เสร็จ
         } else if p.test == 0, turning, let shot, let f = spin.offset(from: shot, to: show) { let m = Spin.rows(f); p.turn0 = m[0]; p.turn1 = m[1]; p.turn2 = m[2] }
         // บางโหมดให้ภาพความลึกแบบหลายจุดต่อพิกเซล ซึ่งตัววาดอ่านไม่ได้ ใช้แผ่นเปล่าแทนและไม่อ่านความลึก
         let plain = depth.flatMap { $0.textureType == .type2D ? $0 : nil }; if plain == nil { p.scene = 0 }

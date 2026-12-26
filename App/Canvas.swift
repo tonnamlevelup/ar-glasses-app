@@ -12,6 +12,8 @@ import simd
     var trouble: String? { get }
     /// วาดออกจอได้แล้วหรือยัง
     var live: Bool { get }
+    /// วาดแยกให้ตาซ้ายกับตาขวาคนละภาพ หน้าต่างที่ซ้อนกันจะบังกันถูกทั้งสองตา ปิดเองถ้าเครื่องนี้วาดสองรอบไม่ได้
+    var pair: Bool { get set }
     /// เริ่มเดินเฟรม each = ขยับของก่อนวาด (วินาทีที่ผ่านไป)
     func begin(_ each: @escaping (Float) -> Void)
     func end()
@@ -37,12 +39,22 @@ import simd
         func pass(_ c: Card) { safe { if _card == nil { _card = c } } }
         func fail(_ s: String) { safe { if _bad == nil { _bad = s } } }
     }
+    /// รอให้ภาพของตาทั้งสองข้างเสร็จก่อน
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock(); private var left: Int
+        init(_ n: Int) { left = n }
+        func pass() -> Bool { lock.lock(); defer { lock.unlock() }; left -= 1; return left == 0 }
+    }
     enum Fault: Error { case noGPU }
     let base = Entity()
     private(set) var live = false
+    var pair: Bool { get { two } set { let v = newValue && !cannot; if v != two { two = v; if ring.count == 3 { let t = ring[0][0]; size(t.width, t.height) } } } }
+    private var two = false, cannot = false
     private let painter: RealityRenderer, device: any MTLDevice, queue: any MTLCommandQueue, screen: StereoRenderer
     private let camera = PerspectiveCamera(), slots = Slots(), out = DispatchQueue(label: "canvas.out", qos: .userInteractive)
-    private var ring: [any MTLTexture] = [], tests: [(any MTLTexture, any MTLBuffer)] = [], link: CADisplayLink?, each: ((Float) -> Void)?
+    /// ภาพสามชุดที่ใช้วนกัน ชุดละหนึ่งใบ (วาดจากกลางตา) หรือสองใบ (ตาซ้าย ตาขวา)
+    private var ring: [[any MTLTexture]] = [], head = (at: SIMD3<Float>(), turn: simd_quatf(angle: 0, axis: [0, 1, 0]))
+    private var tests: [(any MTLTexture, any MTLBuffer)] = [], link: CADisplayLink?, each: ((Float) -> Void)?
     private var last = 0.0, tries = 0, half: Float = 1.33
 
     init(_ s: StereoRenderer) throws {
@@ -71,13 +83,17 @@ import simd
     }
     func end() { link?.invalidate(); link = nil; each = nil; last = 0 }
     func resize(_ view: CGSize, scale: CGFloat) {
-        let w = Int((view.width * scale / 4).rounded()) * 4, h = w / 4 * 3; guard w > 64, ring.first?.width != w else { return }
-        let new = (0..<3).compactMap { _ in texture(w, h) }; if new.count == 3 { ring = new } else if ring.isEmpty { slots.fail("จองภาพ \(w)x\(h) ไม่ได้") }
+        let w = Int((view.width * scale / 4).rounded()) * 4, h = w / 4 * 3; guard w > 64, ring.first?.first?.width != w else { return }
+        size(w, h)
+    }
+    private func size(_ w: Int, _ h: Int) {
+        let n = two ? 2 : 1, new = (0..<3).map { _ in (0..<n).compactMap { _ in texture(w, h) } }
+        if new.allSatisfy({ $0.count == n }) { ring = new } else if ring.isEmpty { slots.fail("จองภาพ \(w)x\(h) ไม่ได้") } else if two { cannot = true; two = false; Trace.mark("สองตา: จองภาพไม่ได้") }
     }
     func backdrop(_ c: UIColor?) { painter.cameraSettings.colorBackground = .color((c ?? UIColor(red: 0, green: 0, blue: 0, alpha: 0)).cgColor) }
     func place(_ eye: SIMD3<Float>, _ turn: simd_quatf, half h: Float) {
         if abs(h - half) > 1e-4 || !live { half = h; camera.camera.fieldOfViewInDegrees = 2 * atan(h * 0.75) * 180 / .pi }
-        camera.setPosition(eye, relativeTo: nil); camera.setOrientation(turn, relativeTo: nil)
+        head = (eye, turn); camera.setPosition(eye, relativeTo: nil); camera.setOrientation(turn, relativeTo: nil)
     }
     var trouble: String? { slots.bad ?? (last > 0 && CACurrentMediaTime() - slots.at > 3 ? "การ์ดจอไม่ส่งภาพกลับมา" : nil) }
 
@@ -90,14 +106,23 @@ import simd
         guard ring.count == 3 else { slots.give(i); return }
         // เก็บท่าหัวและตำแหน่งหน้าต่างของเฟรมนี้ไว้ด้วยกัน ภาพเสร็จทีหลังจะได้หมุนชดเชยถูก
         var pack = screen.pack(); pack.p.tanHalf = SIMD2(half, half * 0.75) * card.scale
-        let g = pack, t = ring[i], s = slots, o = out, q = queue, r = screen
-        do {
-            try painter.updateAndRender(deltaTime: dt, cameraOutput: RealityRenderer.CameraOutput(.singleProjection(colorTexture: t)), onComplete: { @Sendable _ in
+        let g = pack, t = ring[i], s = slots, o = out, q = queue, r = screen, both = t.count == 2 && g.p.ipd > 0 && g.p.test == 0 && r.roomy, gate = Gate(both ? 2 : 1)
+        func paint(_ k: Int, _ dt: Double) throws {
+            try painter.updateAndRender(deltaTime: dt, cameraOutput: RealityRenderer.CameraOutput(.singleProjection(colorTexture: t[k])), onComplete: { @Sendable _ in
+                guard gate.pass() else { return }
                 o.async {
                     guard let b = q.makeCommandBuffer() else { s.give(i); return }
-                    b.addCompletedHandler { _ in s.give(i) }; r.draw(b, g, color: t, depth: nil, card: card); b.commit()
+                    b.addCompletedHandler { _ in s.give(i) }; r.draw(b, g, color: t[0], right: both ? t[1] : nil, depth: nil, card: card); b.commit()
                 }
             })
+        }
+        do {
+            guard both else { try paint(0, dt); return }
+            // ย้ายกล้องไปที่ตาแต่ละข้างแล้ววาดฉากเดียวกันสองครั้ง เวลาในฉากเดินแค่ครั้งแรก
+            let side = head.turn.act([g.p.ipd / 2, 0, 0]); camera.setPosition(head.at - side, relativeTo: nil); try paint(0, dt)
+            camera.setPosition(head.at + side, relativeTo: nil)
+            do { try paint(1, 0) } catch { Trace.mark("สองตา: วาดรอบสองไม่ได้ \(error)"); slots.give(i); cannot = true; pair = false }
+            camera.setPosition(head.at, relativeTo: nil)
         } catch { slots.give(i); slots.fail("วาดไม่ได้ \(error)") }
     }
     /// วาดฉากทดสอบแล้วอ่านกลับ ทำซ้ำจนเห็นภาพ (เฟรมแรกๆ ระบบยังเตรียมของไม่เสร็จ) ไม่เกินราวสองวินาที

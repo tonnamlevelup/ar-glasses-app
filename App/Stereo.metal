@@ -175,6 +175,10 @@ struct StereoRoom {
     int clear;        // 1 = ภาพของแอปมีช่องโปร่งใส 0 = ไม่มี ต้องเดาจากความสว่าง
     int cut;          // 1 = เจาะหน้าต่างเป็นรูปมือ ให้เห็นมือจริง
     int full;         // 1 = อยู่ในฉากเสมือน ของในแอปทึบทั้งจอ
+    float4 own0;      // มือแรกวางตามความลึกจริง: 1/ระยะ ของแต่ละจุดในภาพ = x + y·ขวา + z·ล่าง (w = 1 เปิดใช้)
+    float4 own1;      // มือที่สอง
+    float4 move;      // มือสองข้างเลื่อนไปแล้วเท่าไรตั้งแต่ภาพที่ตัดมา จนถึงภาพห้องล่าสุด (tan)
+    int pair;         // 1 = ภาพของแอปวาดแยกให้ตาแต่ละข้างแล้ว ไม่ต้องเลื่อนหรือเติมอะไร
 };
 static float3 turned(float4 a, float4 b, float4 c, float3 v) { return float3(dot(a.xyz, v), dot(b.xyz, v), dot(c.xyz, v)); }
 // ความทึบของหน้าต่างจากรูปทรงของมันเอง (มุมมน ขอบนุ่มหนึ่งจุด) ไม่ต้องพึ่งช่องโปร่งใสของภาพ ซึ่งบางเครื่องไม่มีให้ -1 = ไม่ใช่แผ่นทึบ
@@ -211,8 +215,8 @@ static AppLayer layer(texture2d<float, access::sample> src, constant StereoParam
     w.own = own; w.body = own >= 0 ? inside(planes[own], t, eye, px) : -1.0; bool solid = w.body >= 0.0; if (!solid && m.full == 1) w.body = 1.0;
     if (own < 0 && p.ground == 1) inv = hitPlane(planes[p.count], t, eye, 0.0, 0.0);
     if (own < 0 && inv <= 0.0) inv = p.back;
-    float2 at = float2(t.x + eye * inv, t.y);
-    if (p.count > 0 && p.ipd > 0.0) {
+    float2 at = m.pair == 1 ? t : float2(t.x + eye * inv, t.y);
+    if (m.pair == 0 && p.count > 0 && p.ipd > 0.0) {
         float z, grow = own < 0 ? 0.0025 : 0.0;
         if (topPlane(planes, p.count, at, 0.0, grow, 0.0, -1, z) != own) {
             float way = 0.0; const float hop = 0.006;
@@ -246,6 +250,32 @@ static AppLayer layer(texture2d<float, access::sample> src, constant StereoParam
     return w;
 }
 
+// ── มือจริงที่มีความลึกของตัวเอง ใช้ตอนนิ้วอยู่ใกล้หน้าต่าง ตาสองข้างจะเห็นนิ้วลอยเข้าหาแผ่นและแตะตรงกันพอดี
+// มือเป็นแผ่นเรียบเอียงได้ แผ่นเรียบมี 1/ระยะ เป็นเส้นตรงในภาพ จึงย้อนหาจุดบนภาพมือได้ตรงๆ โดยไม่ต้องค้นหา
+static float2 handSpot(float4 own, float2 t, float eye) { return float2((t.x + eye * (own.x + own.z * t.y)) / max(1.0 - eye * own.y, 0.3), t.y); }
+// ทิศจากกล้อง -> จุดบนภาพมือ
+static float2 ghostSpot(float4 own, float2 cam, float2 off) { return cam - off * ((own.x + dot(own.yz, cam)) / max(1.0 + dot(own.yz, off), 0.3)); }
+// ภาพห้องก็มีมือติดมาด้วย ตรงนี้เป็นมือไหม (ช่องที่สามของภาพรูปมือกว้างกว่ามือจริงเล็กน้อย)
+static float ghost(texture2d<float, access::sample> mask, constant StereoRoom &m, float2 cam, float2 k) {
+    constexpr sampler smooth(coord::normalized, address::clamp_to_zero, filter::linear);
+    float v = 0.0;
+    if (m.own0.w > 0.5) v = max(v, mask.sample(smooth, 0.5 + ghostSpot(m.own0, cam - m.move.xy, m.off) * k).b);
+    if (m.own1.w > 0.5) v = max(v, mask.sample(smooth, 0.5 + ghostSpot(m.own1, cam - m.move.zw, m.off) * k).b);
+    return v;
+}
+// สีจากภาพกล้องหนึ่งจุด t = ทิศบนจอ ใช้แก้ขอบรุ้งของเลนส์ (นอกขอบภาพ = ดำ)
+static float3 camera(texture2d<float, access::sample> luma, texture2d<float, access::sample> tone, constant StereoParams &p, constant StereoRoom &m, float2 uw, float2 t, float px) {
+    constexpr sampler clampy(coord::normalized, address::clamp_to_edge, filter::linear);
+    if (abs(uw.x - 0.5) >= 0.5 || abs(uw.y - 0.5) >= 0.5) return float3(0.0);
+    float2 cr = -0.0058 * p.tint * t * m.k, cb = 0.0100 * p.tint * t * m.k, f = max(abs(px * 1.02 * m.k), float2(m.fine));
+    float y = luma.sample(clampy, uw).r, yr = luma.sample(clampy, uw + cr).r, yb = luma.sample(clampy, uw + cb).r;
+    float around = (luma.sample(clampy, uw + float2(f.x, 0.0)).r + luma.sample(clampy, uw - float2(f.x, 0.0)).r + luma.sample(clampy, uw + float2(0.0, f.y)).r + luma.sample(clampy, uw - float2(0.0, f.y)).r) * 0.25;
+    float2 cc = tone.sample(clampy, uw).rg - 0.5;
+    float3 c = m.hd == 1 ? float3(yr + 1.5748 * cc.y, y - 0.1873 * cc.x - 0.4681 * cc.y, yb + 1.8556 * cc.x) : float3(yr + 1.402 * cc.y, y - 0.344136 * cc.x - 0.714136 * cc.y, yb + 1.772 * cc.x);
+    float2 rim = smoothstep(float2(0.0), float2(0.03), uw) * smoothstep(float2(0.0), float2(0.03), 1.0 - uw);
+    return clamp(c + (y - around) * p.crisp, 0.0, 1.0) * (rim.x * rim.y * m.light);
+}
+
 kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
                        depth2d<float, access::sample> depth [[texture(1)]],
                        texture2d<float, access::sample> hand [[texture(2)]],
@@ -253,6 +283,9 @@ kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
                        texture2d<float, access::sample> luma [[texture(4)]],
                        texture2d<float, access::sample> tone [[texture(5)]],
                        texture2d<float, access::sample> mask [[texture(6)]],
+                       texture2d<float, access::sample> lumaH [[texture(7)]],
+                       texture2d<float, access::sample> toneH [[texture(8)]],
+                       texture2d<float, access::sample> srcR [[texture(9)]],
                        constant StereoParams &p [[buffer(0)]],
                        constant StereoPlane *planes [[buffer(1)]],
                        constant StereoRoom &m [[buffer(2)]],
@@ -261,7 +294,6 @@ kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
 {
     if (float(id.x) >= p.size.x || float(id.y) >= p.size.y) return;
     constexpr sampler smooth(coord::normalized, address::clamp_to_zero, filter::linear);
-    constexpr sampler clampy(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler point(coord::normalized, address::clamp_to_edge, filter::nearest);
     // บอกแอปว่าภาพนี้มีช่องโปร่งใสจริงไหม (1 = มี) ดูแค่ 48 จุด ทำครั้งเดียวต่อเฟรม
     if (id.x == 0 && id.y == 0) {
@@ -281,35 +313,51 @@ kernel void stereoWide(texture2d<float, access::sample> src [[texture(0)]],
     // ── หน้าต่างและของในแอป
     float3 now = turned(p.turn0, p.turn1, p.turn2, ray), u = float3(0.0), a = float3(0.0); float2 k = 1.0 / (2.0 * p.tanHalf);
     if (now.z > 0.05) {
-        float2 t = now.xy / now.z; AppLayer top = layer(src, p, m, planes, t, eye, px, -1); u = top.u; a = top.a;
-        if (top.own >= 0 && top.body >= 0.0 && top.body < 1.0) { AppLayer low = layer(src, p, m, planes, t, eye, px, top.own); u += low.u * (1.0 - a); a += low.a * (1.0 - a); } // ขอบแผ่น: ผสมกับบานที่อยู่ข้างหลังจริงๆ
+        float2 t = now.xy / now.z; bool other = m.pair == 1 && side > 0.0; AppLayer top;
+        if (other) top = layer(srcR, p, m, planes, t, eye, px, -1); else top = layer(src, p, m, planes, t, eye, px, -1);
+        u = top.u; a = top.a;
+        if (top.own >= 0 && top.body >= 0.0 && top.body < 1.0) {
+            AppLayer low; if (other) low = layer(srcR, p, m, planes, t, eye, px, top.own); else low = layer(src, p, m, planes, t, eye, px, top.own); u += low.u * (1.0 - a); a += low.a * (1.0 - a); } // ขอบแผ่น: ผสมกับบานที่อยู่ข้างหลังจริงๆ
     }
 
-    // ── มือ: เส้นขอบที่วาดทับ และช่องที่เจาะให้เห็นมือจริงหน้าหน้าต่าง
-    float4 over = float4(0.0);
+    // ── มือ: เส้นขอบที่วาดทับ และช่องที่เจาะให้เห็นมือจริงหน้าหน้าต่าง (มือที่มีความลึกของตัวเองวาดทีหลังสุด)
+    float4 over = float4(0.0); float3 h = turned(m.han0, m.han1, m.han2, ray); float2 ht = h.xy / max(h.z, 0.05); bool deep = p.hand > 0.0 && m.cut == 1 && m.own0.w + m.own1.w > 0.5;
     if (p.hand > 0.0) {
-        float3 h = turned(m.han0, m.han1, m.han2, ray);
-        float2 uh = 0.5 + (h.xy / max(h.z, 0.05) + float2(eye * (p.glue == 1 ? p.back : p.hand), 0.0)) * k;
+        float2 uh = 0.5 + (ht + float2(eye * (p.glue == 1 ? p.back : p.hand), 0.0)) * k;
         over = hand.sample(smooth, uh);
-        if (m.cut == 1) { float hole = 1.0 - mask.sample(smooth, uh).r; u *= hole; a *= hole; }
+        if (m.cut == 1) {
+            float3 g = mask.sample(smooth, uh).rgb; float hole = 1.0 - max(m.own0.w > 0.5 ? 0.0 : g.r, m.own1.w > 0.5 ? 0.0 : g.g); u *= hole; a *= hole;
+            if (deep && g.b > 0.02) over = float4(0.0);
+        }
     }
 
     // ── ห้องจริง (ข้ามถ้าหน้าต่างบังทึบอยู่แล้ว)
     float3 room = float3(0.0);
-    float3 c0 = turned(m.cam0, m.cam1, m.cam2, ray);
+    float3 c0 = turned(m.cam0, m.cam1, m.cam2, ray); float2 rt = c0.xy / max(c0.z, 0.05);
     if (min(a.r, min(a.g, a.b)) < 0.995 && c0.z > 0.05) {
-        float2 rt = c0.xy / c0.z, uw = m.mid + (rt + float2(eye * p.back, 0.0) + m.off * p.back) * m.k;
-        if (all(abs(uw - 0.5) < 0.5)) {
-            float2 cr = -0.0058 * p.tint * rt * m.k, cb = 0.0100 * p.tint * rt * m.k, f = max(abs(px * 1.02 * m.k), float2(m.fine));
-            float y = luma.sample(clampy, uw).r, yr = luma.sample(clampy, uw + cr).r, yb = luma.sample(clampy, uw + cb).r;
-            float around = (luma.sample(clampy, uw + float2(f.x, 0.0)).r + luma.sample(clampy, uw - float2(f.x, 0.0)).r + luma.sample(clampy, uw + float2(0.0, f.y)).r + luma.sample(clampy, uw - float2(0.0, f.y)).r) * 0.25;
-            float2 cc = tone.sample(clampy, uw).rg - 0.5;
-            room = m.hd == 1 ? float3(yr + 1.5748 * cc.y, y - 0.1873 * cc.x - 0.4681 * cc.y, yb + 1.8556 * cc.x) : float3(yr + 1.402 * cc.y, y - 0.344136 * cc.x - 0.714136 * cc.y, yb + 1.772 * cc.x);
-            float2 rim = smoothstep(float2(0.0), float2(0.03), uw) * smoothstep(float2(0.0), float2(0.03), 1.0 - uw);
-            room = clamp(room + (y - around) * p.crisp, 0.0, 1.0) * (rim.x * rim.y * m.light);
+        float2 qc = rt + float2(eye * p.back, 0.0) + m.off * p.back, q0 = qc + ht - rt;
+        // มือที่ติดมากับภาพห้องต้องหายไป เพราะวาดมือไว้ที่ความลึกจริงแล้ว สะท้อนฉากข้างๆ มาเติม
+        if (deep && ghost(mask, m, q0, k) > 0.04) {
+            float way = 0.0; const float hop = 0.013;
+            for (int i = 1; i <= 26; i++) {
+                float w = hop * float(i);
+                if (ghost(mask, m, float2(q0.x + w, q0.y), k) <= 0.04) { way = w; break; }
+                if (ghost(mask, m, float2(q0.x - w, q0.y), k) <= 0.04) { way = -w; break; }
+            }
+            qc.x += ghost(mask, m, float2(q0.x + way * 2.0, q0.y), k) <= 0.04 ? way * 2.0 : way;
         }
+        room = camera(luma, tone, p, m, m.mid + qc * m.k, rt, px);
     }
     float3 c = clamp(room, 0.0, 1.0) * (1.0 - a) + u;
     c = c * (1.0 - over.a) + over.rgb;
+    // ── มือจริงตามความลึก: มือที่ไกลกว่าก่อน
+    if (deep && h.z > 0.05) {
+        for (int i = 0; i < 2; i++) {
+            bool one = (m.own0.x < m.own1.x) == (i == 0); float4 own = one ? m.own0 : m.own1; if (own.w < 0.5) continue;
+            float2 q = handSpot(own, ht - (one ? m.move.xy : m.move.zw), eye), uh = 0.5 + q * k; float3 g = mask.sample(smooth, uh).rgb; float on = one ? g.r : g.g;
+            if (on > 0.004) c = mix(c, camera(lumaH, toneH, p, m, m.mid + (q + m.off * (own.x + dot(own.yz, q))) * m.k, ht, px), on);
+            if (g.b > 0.02) { float4 e = hand.sample(smooth, uh); c = c * (1.0 - e.a) + e.rgb; }
+        }
+    }
     out.write(float4(c, 1.0), id);
 }

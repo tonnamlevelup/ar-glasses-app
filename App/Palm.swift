@@ -3,6 +3,9 @@ import UIKit
 /// วาดมือแบบโปร่งเข้มมีเส้นขอบขาว ใช้ทั้งบนจอปกติและในแว่น VR
 struct HandArt {
     var hands: [(state: HandLogic.State, pinching: Bool)] = []
+    /// มือที่วางตามความลึกจริง (ลำดับเดียวกับ hands): แผ่นของมือ กับความเร็วปลายนิ้ว (ว่าง = ติดไปกับภาพห้อง) มือแบบนี้ไม่วาดเส้นขอบ ให้เห็นนิ้วจริงล้วนๆ
+    var seats: [(sheet: Sheet, flow: SIMD2<Float>)?] = []
+    func seat(_ i: Int) -> (sheet: Sheet, flow: SIMD2<Float>)? { seats.indices.contains(i) ? seats[i] : nil }
     var buttons: [PalmMenu.Button] = [], alpha: CGFloat = 0
     /// ลำแสงสั้นๆ จากปลายนิ้วไปทางจุดเล็ง
     var beam: (from: CGPoint, to: CGPoint, size: CGFloat)?
@@ -29,7 +32,7 @@ struct HandArt {
         }
         func palm(_ add: CGFloat) {
             c.setLineWidth(z * 0.22 + add); c.move(to: p[0]); for i in [1, 5, 9, 13, 17] { c.addLine(to: p[i]) }; c.closePath(); c.drawPath(using: .fillStroke)
-            c.setLineWidth(z * 0.52 + add); c.move(to: CGPoint(x: p[0].x + (p[9].x - p[0].x) * 0.15, y: p[0].y + (p[9].y - p[0].y) * 0.15)); c.addLine(to: CGPoint(x: p[0].x * 1.5 - p[9].x * 0.5, y: p[0].y * 1.5 - p[9].y * 0.5)); c.strokePath()
+            c.setLineWidth(z * 0.52 + add); c.move(to: CGPoint(x: p[0].x + (p[9].x - p[0].x) * 0.15, y: p[0].y + (p[9].y - p[0].y) * 0.15)); c.addLine(to: h.sleeve(0.5)); c.strokePath()
         }
         let white = UIColor(white: 1, alpha: real ? 0.72 : 0.92), fill = solid ? UIColor(hex: 0x2C313D, 0.95) : UIColor(hex: 0x14161D, real ? 0.06 : 0.42)
         ink(white); palm(rim); for n in 0..<5 { finger(n, rim) }
@@ -40,7 +43,7 @@ struct HandArt {
             c.setBlendMode(.normal); ink(white); finger(n, rim, tipOnly: true); c.setBlendMode(.copy); ink(fill); finger(n, 0)
         }
         // ข้อมือค่อยๆ จางหายไป
-        let l = max(1, hypot(p[0].x - p[9].x, p[0].y - p[9].y)), d = CGPoint(x: (p[0].x - p[9].x) / l, y: (p[0].y - p[9].y) / l)
+        let e = h.sleeve(1), l = max(1, hypot(e.x - p[0].x, e.y - p[0].y)), d = CGPoint(x: (e.x - p[0].x) / l, y: (e.y - p[0].y) / l)
         if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0, alpha: 0).cgColor, UIColor(white: 0, alpha: 1).cgColor] as CFArray, locations: nil) {
             c.setBlendMode(.destinationOut)
             c.drawLinearGradient(g, start: CGPoint(x: p[0].x - d.x * z * 0.2, y: p[0].y - d.y * z * 0.2), end: CGPoint(x: p[0].x + d.x * z * 0.38, y: p[0].y + d.y * z * 0.38), options: [.drawsAfterEndLocation])
@@ -49,15 +52,16 @@ struct HandArt {
         if h.near > 0.4, !h.palm { let r = z * 0.07 * h.near; ink(UIColor(white: 1, alpha: (h.near - 0.4) * 1.3)); c.fillEllipse(in: CGRect(x: h.pinch.x - r, y: h.pinch.y - r, width: r * 2, height: r * 2)) }
         c.endTransparencyLayer(); c.restoreGState()
     }
-    /// รูปมือกับแขนแบบทึบ ใช้เจาะหน้าต่างให้เห็นมือจริงที่อยู่ข้างหน้า
-    static func shape(_ c: CGContext, _ h: HandLogic.State) {
+    /// รูปมือกับแขนแบบทึบ ใช้ตัดภาพมือจริงมาวางหน้าหน้าต่าง grow = อ้วนกว่าจริงกี่เท่า
+    static func shape(_ c: CGContext, _ h: HandLogic.State, _ color: CGColor, grow: CGFloat = 1) {
         let p = h.points, z = h.size; guard p.count == 21 else { return }
         c.saveGState(); defer { c.restoreGState() }
-        c.setLineCap(.round); c.setLineJoin(.round); c.setStrokeColor(gray: 1, alpha: 1); c.setFillColor(gray: 1, alpha: 1)
-        for n in 0..<5 { let f = fingers[n]; c.setLineWidth(z * wide[n] * 1.05); c.move(to: p[f[0]]); for i in f.dropFirst() { c.addLine(to: p[i]) }; c.strokePath() }
-        c.setLineWidth(z * 0.25); c.move(to: p[0]); for i in [1, 5, 9, 13, 17] { c.addLine(to: p[i]) }; c.closePath(); c.drawPath(using: .fillStroke)
-        let arm = CGPoint(x: p[0].x - p[9].x, y: p[0].y - p[9].y)
-        c.setLineWidth(z * 0.62); c.move(to: CGPoint(x: p[0].x - arm.x * 0.1, y: p[0].y - arm.y * 0.1)); c.addLine(to: CGPoint(x: p[0].x + arm.x * 2.6, y: p[0].y + arm.y * 2.6)); c.strokePath()
+        c.setLineCap(.round); c.setLineJoin(.round); c.setStrokeColor(color); c.setFillColor(color)
+        for n in 0..<5 { let f = fingers[n]; c.setLineWidth(z * wide[n] * 1.05 * grow); c.move(to: p[f[0]]); for i in f.dropFirst() { c.addLine(to: p[i]) }; c.strokePath() }
+        c.setLineWidth(z * 0.25 * grow); c.move(to: p[0]); for i in [1, 5, 9, 13, 17] { c.addLine(to: p[i]) }; c.closePath(); c.drawPath(using: .fillStroke)
+        // ข้อมือกลมๆ แล้วต่อด้วยท่อนแขนไปทางที่แขนอยู่จริง
+        let r = z * 0.29 * grow, k = CGPoint(x: p[0].x + (p[9].x - p[0].x) * 0.12, y: p[0].y + (p[9].y - p[0].y) * 0.12); c.fillEllipse(in: CGRect(x: k.x - r, y: k.y - r, width: r * 2, height: r * 2))
+        c.setLineWidth(z * 0.60 * grow); c.move(to: h.sleeve(0.12)); c.addLine(to: h.sleeve(3.2)); c.strokePath()
     }
     private static var icons: [String: UIImage] = [:]
     static func trim() { icons = [:] }

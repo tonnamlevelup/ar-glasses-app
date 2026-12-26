@@ -13,6 +13,8 @@ struct Fit {
         var wide = true, turn = true, span = 1.0, lag = 0.0, sideX = 52.0, sideY = 16.0, light = 1.0
         // ภาพ
         var deep = true, gap = 63.0, room = 0.4, detail = 3.0, crisp = 0.45, tint = 1.0, big = 1.35, stare = 1.5
+        // มือ: ระยะหน้าต่างที่แตะได้ (ซม.) ต้องกดลึกแค่ไหน (ซม.) มือจริงมีมิติ และปรับระยะตามแขนเอง
+        var reach = 42.0, press = 0.0, solid = true, follow = true
         /// ความโค้งของเลนส์ที่ผู้ผลิตบอกไว้
         static let curve = SIMD2<Float>(0.34, 0.10)
         static let lenses = 52.0...72.0, bends = 0.0...2.0, lifts = -4.0...4.0
@@ -22,14 +24,14 @@ struct Fit {
         /// อ่านค่าที่เคยเก็บไว้ ค่าที่ยังไม่มีหรือเพี้ยนใช้ค่าเริ่มต้น
         init(from d: Decoder) throws {
             self.init(); let c = try d.container(keyedBy: CodingKeys.self)
-            wide = (try? c.decode(Bool.self, forKey: .wide)) ?? wide; turn = (try? c.decode(Bool.self, forKey: .turn)) ?? turn; deep = (try? c.decode(Bool.self, forKey: .deep)) ?? deep
-            let keys: [(CodingKeys, WritableKeyPath<Look, Double>)] = [(.lens, \.lens), (.eye, \.eye), (.bend, \.bend), (.zoom, \.zoom), (.lift, \.lift), (.high, \.high), (.span, \.span), (.lag, \.lag), (.sideX, \.sideX), (.sideY, \.sideY), (.light, \.light), (.gap, \.gap), (.room, \.room), (.detail, \.detail), (.crisp, \.crisp), (.tint, \.tint), (.big, \.big), (.stare, \.stare)]
+            wide = (try? c.decode(Bool.self, forKey: .wide)) ?? wide; turn = (try? c.decode(Bool.self, forKey: .turn)) ?? turn; deep = (try? c.decode(Bool.self, forKey: .deep)) ?? deep; solid = (try? c.decode(Bool.self, forKey: .solid)) ?? solid; follow = (try? c.decode(Bool.self, forKey: .follow)) ?? follow
+            let keys: [(CodingKeys, WritableKeyPath<Look, Double>)] = [(.lens, \.lens), (.eye, \.eye), (.bend, \.bend), (.zoom, \.zoom), (.lift, \.lift), (.high, \.high), (.span, \.span), (.lag, \.lag), (.sideX, \.sideX), (.sideY, \.sideY), (.light, \.light), (.gap, \.gap), (.room, \.room), (.detail, \.detail), (.crisp, \.crisp), (.tint, \.tint), (.big, \.big), (.stare, \.stare), (.reach, \.reach), (.press, \.press)]
             for (k, path) in keys { if let v = try? c.decode(Double.self, forKey: k), v.isFinite { self[keyPath: path] = Look.knob(path).map { Fit.keep(v, $0.range) } ?? v } }
         }
 
         /// ปุ่มลบบวกหนึ่งคู่
         struct Knob { let id: String, name: String, path: WritableKeyPath<Look, Double>, range: ClosedRange<Double>, step: Double, show: (Double) -> String }
-        static let tabs = ["เลนส์", "กล้อง", "ภาพ"]
+        static let tabs = ["เลนส์", "กล้อง", "ภาพ", "มือ"]
         static let knobs: [[Knob]] = [[
             Knob(id: "lens", name: "ระยะห่างเลนส์", path: \.lens, range: lenses, step: 0.5, show: Fit.mm),
             Knob(id: "eye", name: "จอถึงเลนส์", path: \.eye, range: 30...60, step: 0.5, show: Fit.mm),
@@ -51,6 +53,9 @@ struct Fit {
             Knob(id: "gap", name: "ระยะห่างตา", path: \.gap, range: 54...74, step: 0.5, show: Fit.mm),
             Knob(id: "big", name: "ขนาดหน้าต่าง", path: \.big, range: 0.8...2, step: 0.05, show: Fit.times),
             Knob(id: "stare", name: "จ้องนานเท่าไรถึงกด", path: \.stare, range: 0.6...3, step: 0.1, show: { "\(($0 * 10).rounded() / 10) วิ" })
+        ], [
+            Knob(id: "reach", name: "ระยะหน้าต่างที่แตะ", path: \.reach, range: 30...60, step: 2, show: { "\(Int($0.rounded())) ซม." }),
+            Knob(id: "press", name: "ต้องกดลึกแค่ไหน", path: \.press, range: -4...4, step: 0.5, show: { abs($0) < 0.1 ? "พอดีแผ่น" : ($0 > 0 ? "ลึกขึ้น " : "ตื้นลง ") + "\((abs($0) * 10).rounded() / 10) ซม." })
         ]]
         static func knob(_ p: WritableKeyPath<Look, Double>) -> Knob? { knobs.joined().first { $0.path == p } }
         /// กดปุ่ม id แบบ "lens+" หรือ "lens-" คืน false ถ้าไม่ใช่ปุ่มของหน้านี้

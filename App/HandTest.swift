@@ -86,7 +86,7 @@ extension HandLogic {
         let p = HandLogic(); for i in 0..<20 { p.feed(HandRaw(points: point.map { CGPoint(x: 400 + $0.0 * 120, y: 220 + $0.1 * 120) }, right: true, time: 50 + Double(i) / 30), now: 50 + Double(i) / 30, view: view, sens: 1) }
         log.append("\(p.state?.pointing == true && !p.pinching ? "ผ่าน" : "ไม่ผ่าน") รู้ว่ากำลังชี้")
         log.append(aimTest()); log.append(tapTests()); log.append(coachTest(open, pinch, fist)); log.append(coachTest(sideOpen, sidePinch, fist))
-        log.append(typeTest(open)); log.append(typeTest(open, hz: 60)); log.append(scrollTest(open, pinch)); log.append(pairTest()); log.append(ownTest())
+        log.append(typeTest(open)); log.append(typeTest(open, hz: 60)); log.append(touchTest(hz: 30)); log.append(touchTest(hz: 60)); log.append(scrollTest(open, pinch)); log.append(pairTest()); log.append(ownTest())
         return log.joined(separator: " · ")
     }
     /// เล็งปุ่ม A อยู่ พอหุบนิ้วจุดเล็งไถลไปโดนปุ่ม B ต้องยังได้ปุ่ม A ส่วนถ้าย้ายไปเล็ง B จริงต้องได้ B
@@ -95,7 +95,7 @@ extension HandLogic {
         let slip = run { t in t < 0.84 ? ("A", 0.1) : t < 0.9 ? ("A", 0.6) : ("B", 0.9) }, off = run { t in t < 0.88 ? ("A", 0.2) : ("", 0.9) }
         let move = run { t in t < 0.6 ? ("A", 0.1) : t < 0.88 ? ("B", 0.1) : ("B", 0.9) }, pass = run { t in t < 0.72 ? ("", 0.1) : t < 0.745 ? ("A", 0.1) : ("", 0.5) }
         // จ่อนิ้วที่แป้นแล้วจีบ: คนที่พักมือแบบนิ้วเกือบชิดกัน (0.45) ย้ายจากปุ่มก่อนหน้ามาปุ่มใหม่ แล้วหุบช้าๆ จนปลายนิ้วไถล
-        var poke = Poke(); for i in 0..<66 { let t = Double(i) / 60, x = t < 0.3 ? 0 : t < 0.55 ? (t - 0.3) * 400 : t < 0.8 ? 100 : 100 + (t - 0.8) * 90; _ = poke.feed(t, CGPoint(x: x, y: 0), gap: 0.05, near: t < 0.8 ? 0.45 + CGFloat(i % 3) * 0.02 : min(1, 0.45 + CGFloat(t - 0.8) * 2)) }
+        var poke = Poke(); for i in 0..<66 { let t = Double(i) / 60, x = t < 0.3 ? 0 : t < 0.55 ? (t - 0.3) * 400 : t < 0.8 ? 100 : 100 + (t - 0.8) * 90; poke.add(t, CGPoint(x: x, y: 0), near: t < 0.8 ? 0.45 + CGFloat(i % 3) * 0.02 : min(1, 0.45 + CGFloat(t - 0.8) * 2)) }
         let tip = poke.beforePinch()?.x ?? 0
         return "\(abs(tip - 100) < 8 && slip == "A" && off == "A" && move == "B" && pass == "-" ? "ผ่าน" : "ไม่ผ่าน") จำปุ่มที่เล็ง (ไถล \(slip) หลุด \(off) ย้าย \(move) ผ่านแวบ \(pass) ปลายนิ้ว \(Int(tip)))"
     }
@@ -135,36 +135,66 @@ extension HandLogic {
     static func coachTest(_ open: [(CGFloat, CGFloat)], _ pinch: [(CGFloat, CGFloat)], _ fist: [(CGFloat, CGFloat)]) -> String {
         let h = HandLogic(), view = CGSize(width: 874, height: 655); var c = Coach(now: 10), t = 10.0
         func go(_ s: [(CGFloat, CGFloat)], _ n: Int) { for _ in 0..<n { t += 1 / 30; h.feed(HandRaw(points: s.map { CGPoint(x: 430 + $0.0 * 120 + noise(0.8), y: 330 + $0.1 * 120 + noise(0.8)) }, right: true, time: t), now: t, view: view, sens: 1); _ = c.hand(h.state, pinching: h.pinching, palm: false, t) } }
-        go(open, 25); let a = c.step; go(fist, 12); go(open, 12); let b = c.count; for _ in 0..<3 { go(pinch, 8); go(open, 12) }
+        go(open, 25); let z = c.step; c.popped(t); let w = c.count; for _ in 0..<Coach.pokes { c.popped(t, finger: true) }; let a = c.step; go(fist, 12); go(open, 12); let b = c.count; for _ in 0..<3 { go(pinch, 8); go(open, 12) }
         let d = c.step; for _ in 0..<Coach.pops { c.popped(t) }; c.moved(t); for _ in 0..<25 { t += 1 / 30; _ = c.hand(nil, pinching: false, palm: true, t) }; let e = c.count; c.pressedPalm(t)
-        return "\(a == .pinch && b == 0 && d == .pop && e == 1 && c.step == .done && Coach.tune([0.5, 1, 0.2]) > 1.5 && Coach.tune([5, 4, 6]) == 0 ? "ผ่าน" : "ไม่ผ่าน") ฝึกใช้มือ (\(a) \(b) \(d) \(e) \(c.step))"
+        return "\(z == .touch && w == 0 && a == .pinch && b == 0 && d == .pop && e == 1 && c.step == .done && Coach.tune([0.5, 1, 0.2]) > 1.5 && Coach.tune([5, 4, 6]) == 0 ? "ผ่าน" : "ไม่ผ่าน") ฝึกใช้มือ (\(a) \(b) \(d) \(e) \(c.step))"
     }
     private static func noise(_ s: CGFloat) -> CGFloat { (CGFloat.random(in: -1...1) + .random(in: -1...1) + .random(in: -1...1)) * s }
-    /// จิ้มแป้นที่อยู่ห่าง 60 ซม. 200 ครั้ง: ความลึกแกว่ง 1 ซม. ค่าหาย 8% และหัวส่ายตลอด ต้องได้ปุ่มถูกครั้งละหนึ่งตัว
+    /// พิมพ์แป้นที่ห่าง 42 ซม. 200 ครั้ง ปุ่มกว้าง 2.5 ซม. ทั้งสาย: จุดบนมือที่สั่น -> ตรรกะมือ -> ระยะจากรูปมือ -> การแตะ ขณะหัวส่ายตลอด ต้องได้ปุ่มถูกครั้งละหนึ่งตัว
     static func typeTest(_ open: [(CGFloat, CGFloat)], hz: Int = 30) -> String {
-        let h = HandLogic(), view = CGSize(width: 874, height: 655), fx: CGFloat = 700, wall: Float = 0.6, pitch: CGFloat = 61 * 0.62
-        var poke = Poke(), time = 200.0, right = 0, wrong = 0, extra = 0, x: CGFloat = 0
-        func frame(_ x: CGFloat, _ gap: CGFloat) -> CGPoint? { // x = มิลลิเมตรบนแป้น
+        let h = HandLogic(), view = CGSize(width: 874, height: 655), fx: CGFloat = 700, wall: Float = 0.42, unit: Float = 0.0004, pitch: CGFloat = 25
+        var touch = Touch(), time = 200.0, right = 0, wrong = 0, extra = 0, x: CGFloat = 0, size3: Float = 1, seen: [Float] = []
+        func frame(_ x: CGFloat, _ gap: Float, learn: Bool = false) -> Touch.Event? { // x = มิลลิเมตรบนแป้น
             time += 1 / Double(hz); let yaw = Float(sin(time * 1.3) * 0.06), q = simd_quatf(angle: yaw, axis: V3(0, 1, 0))
             let pose = Pose(eye: V3(0, 0, 0), right: q.act(V3(1, 0, 0)), up: V3(0, 1, 0), fwd: q.act(V3(0, 0, -1)), fx: fx, mid: CGPoint(x: view.width / 2, y: view.height / 2))
-            let v = V3(Float(x) / 1000, -0.1, -wall), t = simd_normalize(v) * (simd_length(v) - Float(gap)), r = simd_dot(t, pose.right), u = t.y, f = simd_dot(t, pose.fwd), size = fx * 0.092 / CGFloat(f)
-            let tx: CGFloat = view.width / 2 + CGFloat(r / f) * fx, ty: CGFloat = view.height / 2 - CGFloat(u / f) * fx
-            let o = CGPoint(x: tx - open[8].0 * size, y: ty - open[8].1 * size)
+            let v = V3(Float(x) / 1000, -0.07, -wall), t = simd_normalize(v) * (simd_length(v) - gap), r = simd_dot(t, pose.right), f = simd_dot(t, pose.fwd), size = fx * 0.092 / CGFloat(f)
+            let tx: CGFloat = view.width / 2 + CGFloat(r / f) * fx, ty: CGFloat = view.height / 2 - CGFloat(t.y / f) * fx, o = CGPoint(x: tx - open[8].0 * size, y: ty - open[8].1 * size)
             var p: [CGPoint] = []
-            for j in open { let px: CGFloat = o.x + j.0 * size, py: CGFloat = o.y + j.1 * size; p.append(CGPoint(x: px + noise(2), y: py + noise(2))) }
-            h.feed(HandRaw(points: p, right: true, time: time, tipDepth: Float.random(in: 0...1) < 0.08 ? nil : f + Float(noise(0.01)), pose: pose), now: time, view: view, sens: 1)
-            guard let s = h.state, let z = s.tipDepth, s.tipRay.z < -0.1 else { return nil }
+            for j in open { let px: CGFloat = o.x + j.0 * size, py: CGFloat = o.y + j.1 * size; p.append(CGPoint(x: px + noise(1), y: py + noise(1))) }
+            var raw = HandRaw(points: p, right: true, time: time, pose: pose); raw.scale = size3
+            h.feed(raw, now: time, view: view, sens: 1)
+            guard let s = h.state, s.tipRay.z < -0.1 else { return nil }
+            if learn { seen.append(s.tipZ / f) }
             let d = s.tipRay, far = wall / -d.z
-            return poke.feed(s.stamp, CGPoint(x: CGFloat(d.x * far) * 1000 / 0.62, y: 0), gap: far - z / max(0.5, simd_dot(d, pose.fwd)))
+            return touch.feed(s.stamp, CGPoint(x: CGFloat(d.x * far / unit), y: 0), gap: far - s.tipZ / max(0.5, simd_dot(d, pose.fwd)), unit: unit, rough: s.rough, ready: s.reaching)
         }
+        for _ in 0..<hz { _ = frame(0, 0.055, learn: true) }; size3 = 1 / max(0.2, seen.sorted()[seen.count / 2]); touch = Touch() // มือคนนี้ใหญ่เล็กแค่ไหน แอปปรับแผ่นให้เอง ในการทดสอบหารออกเลย
+        for _ in 0..<hz { _ = frame(0, 0.055) }
         for _ in 0..<200 {
-            let to = CGFloat(Int.random(in: -5...5)) * pitch; var hits: [CGPoint] = []
-            let n = hz / 30; for k in 1...(8 * n) { if let p = frame(x + (to - x) * CGFloat(k) / CGFloat(8 * n), 0.055) { hits.append(p) } }
-            x = to
-            for g in [0.05, 0.05, 0.05, 0.05, 0.04, 0.03, 0.018, 0.006, -0.005, -0.008, -0.006, 0.002, 0.014, 0.028, 0.042, 0.05, 0.05] { for _ in 0..<n { if let p = frame(x, g) { hits.append(p) } } }
-            if let f = hits.first { if abs(f.x * 0.62 - x) < pitch / 2 { right += 1 } else { wrong += 1 }; extra += hits.count - 1 }
+            let to = CGFloat(Int.random(in: -5...5)) * pitch, n = hz / 30; var hits: [CGFloat] = []
+            func go(_ x: CGFloat, _ g: Float) { if frame(x, g) == .down { hits.append(touch.start.x * CGFloat(unit) * 1000) } }
+            for k in 1...(8 * n) { go(x + (to - x) * CGFloat(k) / CGFloat(8 * n), 0.055) }
+            x = to; let slip = CGFloat.random(in: -6...6) // นิ้วไถลข้างระหว่างจิ้มแบบคนจริง
+            for (k, g) in [0.055, 0.052, 0.045, 0.034, 0.02, 0.006, -0.006, -0.013, -0.014, -0.008, 0.004, 0.018, 0.032, 0.045, 0.055, 0.055].enumerated() { for _ in 0..<n { go(x + slip * CGFloat(max(0, k - 5)) / 10, Float(g)) } }
+            if let f = hits.first { if abs(f - x) < pitch / 2 { right += 1 } else { wrong += 1 }; extra += hits.count - 1 }
         }
-        return "\(right >= 194 && extra + wrong <= 1 ? "ผ่าน" : "ไม่ผ่าน") จิ้มแป้น \(hz) ภาพ/วิ \(right)/200 ผิด \(wrong) เกิน \(extra)"
+        return "\(right >= 194 && extra + wrong <= 2 ? "ผ่าน" : "ไม่ผ่าน") พิมพ์ด้วยนิ้ว \(hz) ภาพ/วิ \(right)/200 ผิด \(wrong) เกิน \(extra)"
+    }
+    /// ท่าแตะแบบต่างๆ 60 รอบ ระยะแกว่งเป็นเซนติเมตรแบบกล้องตัวเดียว: แตะ แตะสองครั้งติด ลาก จ่อค้าง มือโผล่จากหลังแผ่น และภาพมือหาย
+    static func touchTest(hz: Int) -> String {
+        let unit: Float = 0.0005; var bad: [String: Int] = [:], drift: Float = 0
+        func run(_ name: String, _ want: String, _ path: [(Double, Float, CGFloat)], hidden: ClosedRange<Double>? = nil, check: (Touch) -> Bool = { _ in true }) { // (วินาที, ระยะเมตร, เลื่อนข้างมิลลิเมตร)
+            for _ in 0..<60 {
+                var t = 0.0, k = Touch(), got = "", shift: CGFloat = 0; drift = 0
+                while t < path[path.count - 1].0 {
+                    t += 1 / Double(hz); drift = drift * 0.9 + Float(noise(0.0011)) // ความคลาดที่ค่อยๆ เปลี่ยน
+                    let i = max(1, path.firstIndex { $0.0 >= t } ?? path.count - 1), a = path[i - 1], b = path[i], u = (t - a.0) / max(1e-6, b.0 - a.0), z = a.1 + (b.1 - a.1) * Float(u), x = a.2 + (b.2 - a.2) * CGFloat(u)
+                    let e = hidden?.contains(t) == true ? k.lose(t) : k.feed(t, CGPoint(x: (x + noise(0.25)) / CGFloat(unit * 1000), y: 0), gap: z + drift + Float(noise(0.0014)), unit: unit)
+                    switch e { case .down?: got += "ล"; shift = 0; case .tap?: got += "ก"; case .lift?: got += "ย"; case .cancel?: got += "x"; case .drag?: shift = (k.at.x - k.start.x) * CGFloat(unit * 1000); default: break }
+                    if !check(k) { got += "!" }
+                }
+                if got != want || want == "ลย" && shift < 60 { bad[name + " " + got, default: 0] += 1 }
+            }
+        }
+        run("แตะ", "ลก", [(0, 0.1, 0), (0.5, 0.05, 0), (0.7, -0.012, 3), (0.8, -0.012, 8), (1.0, 0.05, 12), (1.3, 0.1, 12)])
+        run("แตะเบา", "ลก", [(0, 0.08, 0), (0.6, 0.04, 0), (0.85, -0.008, 2), (0.95, -0.008, 3), (1.2, 0.05, 4), (1.4, 0.08, 4)])
+        run("แตะสองครั้ง", "ลกลก", [(0, 0.08, 0), (0.4, 0.04, 0), (0.55, -0.014, 0), (0.75, 0.024, 0), (0.95, -0.014, 0), (1.2, 0.05, 0), (1.4, 0.08, 0)])
+        run("ลาก", "ลย", [(0, 0.08, 0), (0.4, 0.04, 0), (0.6, -0.014, 0), (0.75, -0.016, 0), (1.0, -0.006, 45), (1.25, -0.02, 90), (1.45, 0.05, 100), (1.6, 0.08, 100)])
+        run("จ่อค้าง 3 วิ", "", [(0, 0.1, 0), (0.5, 0.035, 0), (3.5, 0.03, 5), (3.8, 0.1, 0)])
+        run("โผล่จากหลังแผ่น", "", [(0, -0.05, 0), (0.6, -0.04, 0), (1.2, -0.05, 20)])
+        run("มือหายแวบตอนแตะ", "ลก", [(0, 0.1, 0), (0.5, 0.05, 0), (0.7, -0.014, 0), (0.95, -0.014, 2), (1.15, 0.05, 4), (1.4, 0.09, 4)], hidden: 0.80...0.90)
+        run("มือหายไปเลย", "ลx", [(0, 0.1, 0), (0.5, 0.05, 0), (0.7, -0.014, 0), (2, -0.014, 0)], hidden: 0.9...2)
+        let n = bad.values.reduce(0, +); return "\(n <= 10 ? "ผ่าน" : "ไม่ผ่าน") ท่าแตะ \(hz) ภาพ/วิ พลาด \(n)/480 \(bad.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key)×\($0.value)" })"
     }
     /// จีบค้าง ลากขึ้น หยุดนิ่ง แล้วคลายนิ้ว ขณะหัวส่าย: หน้าต้องไม่กระชาก ไม่ไหลเองตอนนิ่ง ไม่เด้งตอนปล่อย
     static func scrollTest(_ open: [(CGFloat, CGFloat)], _ pinch: [(CGFloat, CGFloat)]) -> String {
@@ -184,7 +214,7 @@ extension HandLogic {
                 let jx: CGFloat = a.0 + (b.0 - a.0) * k, jy: CGFloat = a.1 + (b.1 - a.1) * k
                 p.append(CGPoint(x: 437 + jx * 120 + noise(1.6), y: y0 + jy * 120 + noise(1.6)))
             }
-            h.feed(HandRaw(points: p, right: true, time: time, tipDepth: nil, pose: pose), now: time, view: view, sens: 1)
+            h.feed(HandRaw(points: p, right: true, time: time, pose: pose), now: time, view: view, sens: 1)
             for _ in 0..<2 { g.step(1 / 60, 0, 9000); y.append(g.pos) }
         }
         let jerk = zip(y, y.dropFirst()).map { abs($1 - $0) }.max() ?? 0, rest = y[142..<178], still = (rest.max() ?? 0) - (rest.min() ?? 0), after = abs((y.last ?? 0) - y[178]), far = (y.last ?? 0) - 2000

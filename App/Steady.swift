@@ -42,6 +42,8 @@ struct Smooth {
 struct Pose {
     static let k: CGFloat = 800 // 1 เรเดียน = 800 หน่วย (ใกล้เคียงพอยต์บนจอ)
     var eye = V3(0, 0, 0), right = V3(1, 0, 0), up = V3(0, 1, 0), fwd = V3(0, 0, -1), fx: CGFloat = 800, mid = CGPoint.zero
+    /// เลนส์กล้องเยื้องจากตา (เมตร) และ 1/ระยะ ที่ใช้เลื่อนภาพชดเชยไว้ มีเฉพาะกล้องอัลตร้าไวด์
+    var off = SIMD2<Float>(0, 0), back: Float = 0
     func dir(_ p: CGPoint) -> V3 {
         let x = Float((p.x - mid.x) / fx), y = Float((p.y - mid.y) / fx)
         return simd_normalize(fwd + right * x - up * y)
@@ -60,27 +62,13 @@ struct Pose {
 
 func median(_ a: [CGFloat]) -> CGFloat { let s = a.sorted(); return s.isEmpty ? 0 : s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2 }
 
-/// จับจังหวะนิ้วจิ้ม: ต้องยกนิ้วพ้นก่อนถึงจะกดใหม่ได้ และเลือกปุ่มจากจุดที่เล็งก่อนนิ้วลงถึง
+/// จำว่าปลายนิ้วผ่านตรงไหนมาบ้าง ใช้ตอนจ่อนิ้วที่ปุ่มแล้วจีบ
 struct Poke {
-    struct Sample { let t: Double, p: CGPoint, gap: Float, near: CGFloat }
+    struct Sample { let t: Double, p: CGPoint, near: CGFloat }
     private(set) var trail: [Sample] = []
-    private var deep: Float = 9, armed = false, low = 0, lowAt = 0.0, high = false, highAt = 0.0, last = -9.0
-    /// นิ้วยังจมอยู่หลังกด ใช้กับการกดลบค้าง
-    var down: Bool { !armed && last > 0 }
-
-    /// gap = ระยะจากปลายนิ้วถึงแผ่น (เมตร) ติดลบคือทะลุไปแล้ว คืนจุดที่กดเมื่อเกิดการจิ้ม
-    mutating func feed(_ t: Double, _ p: CGPoint, gap: Float, near: CGFloat = 0, allow: Bool = true) -> CGPoint? {
-        if let l = trail.last, t - l.t > 0.3 { self = Poke() }
-        trail.append(Sample(t: t, p: p, gap: gap, near: near)); trail.removeAll { t - $0.t > 1.1 }
-        deep = min(deep, gap)
-        // นับเป็นเวลา ไม่ใช่จำนวนภาพ จึงได้ผลเท่ากันทั้ง 30 และ 60 ภาพ/วิ
-        if gap > min(0.034, deep + 0.028) { if !high { high = true; highAt = t } } else { high = false }
-        if !armed, high, t - highAt > 0.06, t - last > 0.2 { armed = true; low = 0 }
-        if gap < 0.015 { if low == 0 { lowAt = t }; low += 1 } else { low = 0 }
-        guard armed, allow, (low >= 2 && t - lowAt > 0.02) || gap < -0.012 else { return nil }
-        if let a = trail.last(where: { t - $0.t > 0.09 }), hypot(p.x - a.p.x, p.y - a.p.y) / CGFloat(t - a.t) > 900 { return nil } // นิ้วกำลังกวาดผ่าน ไม่ใช่จิ้ม
-        armed = false; deep = gap; high = false; last = t
-        return settle(t - 0.24, t - 0.03) ?? p
+    mutating func add(_ t: Double, _ p: CGPoint, near: CGFloat) {
+        if let l = trail.last, t - l.t > 0.3 { trail = [] }
+        trail.append(Sample(t: t, p: p, near: near)); trail.removeAll { t - $0.t > 1.1 }
     }
     /// จุดที่เล็งไว้ก่อนนิ้วเริ่มหุบ เพราะตอนจีบปลายนิ้วจะเลื่อนไปโดนปุ่มอื่น
     func beforePinch() -> CGPoint? {
@@ -130,6 +118,8 @@ struct Glide {
     mutating func sync(_ y: CGFloat) { self = Glide(); pos = y; goal = y }
     mutating func grab() { speed = 0; goal = pos; held = true; track = [] }
     mutating func stop() { speed = 0; goal = pos; held = false; track = [] }
+    /// ชดเชยระยะที่นิ้วไถลไปก่อนจะรู้ว่าเป็นการลาก เนื้อหาจะตามมาติดนิ้วพอดี ไม่นับเป็นความเร็ว
+    mutating func slip(_ d: CGFloat) { goal += d }
     mutating func drag(_ d: CGFloat, _ t: Double) { goal += d; track.append((t, goal)); track.removeAll { t - $0.t > 0.3 } }
     /// ความเร็วตอนปล่อยคิดจากช่วงก่อนหน้า ไม่นับช่วงท้ายที่นิ้วกำลังคลาย
     mutating func letGo(_ t: Double) {

@@ -12,6 +12,9 @@ enum Trace {
     /// ครั้งก่อนรุ่นนี้ล้มตอนใช้กล้องอัลตร้าไวด์ไหม
     static var wideFell: Bool { guard let p = past, p.contains(name) else { return false }; return p.contains("กว้าง:") && !p.contains("กว้าง: ใช้ได้") }
 
+    /// ครั้งก่อนล้มตอนเพิ่งเริ่มวาดแยกสองตาไหม
+    static var pairFell: Bool { guard let p = past, p.contains(name) else { return false }; return p.contains("สองตา: เริ่ม") && !p.contains("สองตา: ใช้ได้") }
+
     static func start() {
         guard fd < 0 else { return }
         if let s = try? String(contentsOf: file, encoding: .utf8), s.contains("SIG") || s.contains("EXC") || (!s.isEmpty && !s.hasSuffix(done + "\n")) { past = String(s.prefix(6000)) }

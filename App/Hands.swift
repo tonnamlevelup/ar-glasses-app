@@ -56,7 +56,7 @@ final class HandFinder {
     }
     private func read(_ r: VNHumanHandPoseObservation, _ depth: CVPixelBuffer?, _ time: TimeInterval, _ e: CGImagePropertyOrientation, _ display: CGAffineTransform, _ view: CGSize) -> Raw? {
         guard let all = try? r.recognizedPoints(.all) else { return nil }
-        var pts: [CGPoint] = [], cam: [CGPoint] = [], sure: [Float] = [], tip = CGPoint.zero, joint = CGPoint.zero
+        var pts: [CGPoint] = [], cam: [CGPoint] = [], sure: [Float] = []
         for n in HandFinder.names {
             guard let p = all[n] else { return nil }
             sure.append(p.confidence)
@@ -68,7 +68,6 @@ final class HandFinder {
             case .left: raw = CGPoint(x: 1 - v, y: u)
             default: raw = CGPoint(x: u, y: v)
             }
-            if n == .indexTip { tip = raw } else if n == .indexDIP { joint = raw }
             cam.append(raw); let s = raw.applying(display)
             pts.append(CGPoint(x: s.x * view.width, y: s.y * view.height))
         }
@@ -77,7 +76,7 @@ final class HandFinder {
         let right: Bool? = r.chirality == .right ? true : r.chirality == .left ? false : nil
         // ท่อนแขน = ต่อจากข้อมือออกไปทางตรงข้ามกับนิ้ว
         let a = cam[0], m = cam[9], arm = [0.7, 0.9, 1.1].map { k in CGPoint(x: a.x + (a.x - m.x) * k, y: a.y + (a.y - m.y) * k) }
-        var out = Raw(points: pts, right: right, time: time, tipDepth: sure[8] < 0.1 ? nil : depth.flatMap { HandFinder.sample($0, CGPoint(x: tip.x + (joint.x - tip.x) * 0.35, y: tip.y + (joint.y - tip.y) * 0.35)) }) // วัดถัดจากปลายนิ้วเข้ามานิด ตรงปลายสุดมักโดนฉากหลัง
+        var out = Raw(points: pts, right: right, time: time)
         out.sure = sure
         if let depth { out.far = HandFinder.middle(depth, [0, 1, 5, 9, 13, 17].map { cam[$0] }, 3); out.arm = HandFinder.middle(depth, arm, 2) }
         return out
@@ -94,18 +93,5 @@ final class HandFinder {
         }
         guard v.count >= least else { return nil }
         v.sort(); return v[v.count / 2]
-    }
-    /// ระยะ (เมตร) ของคนในภาพตรงจุดนั้น เอาค่าใกล้สุดในบริเวณเล็กๆ เพราะขอบนิ้วมักปนกับฉากหลัง
-    private static func sample(_ d: CVPixelBuffer, _ p: CGPoint) -> Float? {
-        guard CVPixelBufferGetPixelFormatType(d) == kCVPixelFormatType_DepthFloat32 else { return nil }
-        CVPixelBufferLockBaseAddress(d, .readOnly); defer { CVPixelBufferUnlockBaseAddress(d, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(d) else { return nil }
-        let w = CVPixelBufferGetWidth(d), h = CVPixelBufferGetHeight(d), row = CVPixelBufferGetBytesPerRow(d), x = Int(p.x * CGFloat(w)), y = Int(p.y * CGFloat(h))
-        var v: [Float] = []
-        for j in (y - 3)...(y + 3) where j >= 0 && j < h { for i in (x - 3)...(x + 3) where i >= 0 && i < w {
-            let z = base.advanced(by: j * row + i * 4).assumingMemoryBound(to: Float.self).pointee; if z > 0.08, z < 1.5 { v.append(z) }
-        } }
-        guard v.count >= 5 else { return nil }
-        v.sort(); return v[v.count / 5]
     }
 }
